@@ -18,7 +18,7 @@ async function fixture(t, { expiresIn = 60_000 } = {}) {
   const root = await mkdtemp(join(tmpdir(), "composio-connect-"));
   const lifetime = new AbortController();
   t.after(async () => { lifetime.abort(); await rm(root, { recursive: true, force: true }); });
-  const controls = { linked: false, expired: false, appsDown: false, expiresIn, calls: [], requests: [] };
+  const controls = { linked: false, expired: false, appsDown: false, expiresIn, mcpUrl: mcp, calls: [], requests: [] };
   let challenge;
   const provider = createComposioProvider(async (url, options) => {
     options.signal.throwIfAborted();
@@ -30,7 +30,7 @@ async function fixture(t, { expiresIn = 60_000 } = {}) {
     function scoped() {
       for (const [key, value] of Object.entries(credentials)) assert.equal(headers.get(key), value);
     }
-    if (target.href === mcp) {
+    if (target.href === controls.mcpUrl) {
       scoped();
       if (options.method === "DELETE") return new Response(null, { status: 405 });
       const req = JSON.parse(options.body);
@@ -80,7 +80,7 @@ async function fixture(t, { expiresIn = 60_000 } = {}) {
       assert.equal(config.workbench.enable, false);
       assert.equal(config.proxy_execute.enable, false);
       assert.equal(config.execute.enable_multi_execute, false);
-      return Response.json({ session_id: "trs_demo", mcp: { type: "http", url: mcp } });
+      return Response.json({ session_id: "trs_demo", mcp: { type: "http", url: controls.mcpUrl } });
     }
     if (path === "/org/consumer/connected_toolkits") {
       assert.equal(headers.get("x-org-id"), "org_personal");
@@ -224,4 +224,29 @@ test("failed Composio browser sign-in logs the failing stage and status without 
   const messages = warning.mock.calls.map(({ arguments: args }) => args.join(" "));
   assert.deepEqual(messages, ["[Composio] /tool_router/session: HTTP 422"]);
   assert.doesNotMatch(messages.join(" "), /fake-private-key|fake-login|private payload/);
+});
+
+test("Composio connects and reads from an unversioned Tool Router MCP URL", async (t) => {
+  const { controls, connect, state } = await fixture(t);
+  controls.linked = true;
+  controls.mcpUrl = origin + "/tool_router/trs_demo/mcp";
+  await connect.begin("composio", "en");
+  await state("connected");
+  assert.deepEqual((await connect.read("composio", readTool, {})).content, [{ type: "text", text: "demo-user" }]);
+});
+
+test("Composio rejects MCP addresses from a different origin or session", async (t) => {
+  for (const url of [
+    "https://backend.composio.dev.example.test/tool_router/trs_demo/mcp",
+    origin + "/tool_router/trs_different/mcp",
+  ]) {
+    await t.test(url, async (t) => {
+      const { controls, connect, state } = await fixture(t);
+      controls.linked = true;
+      controls.mcpUrl = url;
+      await connect.begin("composio", "en");
+      assert.equal((await state("failed")).saved, undefined);
+      assert.deepEqual(controls.calls, []);
+    });
+  }
 });

@@ -36,11 +36,16 @@ function composio(raw: ConnectCredential): Credential {
   return raw;
 }
 
-function mcpEndpoint(value: string) {
+function mcpEndpoint(value: string, expectedSession?: string) {
   const url = new URL(value);
-  if (!mcpOrigins.has(url.origin) || url.username || url.password || url.search || url.hash ||
-      !/^\/tool_router\/v[0-9.]+\/[A-Za-z0-9_-]+\/mcp\/?$/.test(url.pathname)) {
-    console.warn("[Composio] /tool_router/session: unrecognized MCP endpoint");
+  const session = /^\/tool_router\/(?:v[0-9]+(?:\.[0-9]+)?\/)?(trs_[A-Za-z0-9_-]+)\/mcp\/?$/.exec(url.pathname)?.[1];
+  const reason = !mcpOrigins.has(url.origin) ? "unrecognized MCP origin"
+    : url.username || url.password || url.search || url.hash ? "unexpected MCP URL components"
+    : !session ? "unrecognized MCP route"
+    : expectedSession !== undefined && session !== expectedSession ? "MCP URL does not match the created session"
+    : undefined;
+  if (reason) {
+    console.warn("[Composio] /tool_router/session: " + reason);
     throw new ConnectError("failed");
   }
   return url.href;
@@ -135,7 +140,7 @@ export function createComposioProvider(fetcher = connectFetch, pollInterval = 2_
         org_id: slug.optional(), project_nano_id: nonEmpty, consumer_user_id: nonEmpty,
       }), { signal, method: "POST", headers: { ...user, "x-org-id": org.id } });
       const identity = { userKey, orgId: consumer.org_id ?? org.id, projectId: consumer.project_nano_id };
-      const session = await request("/tool_router/session", z.object({ mcp: z.object({ url: z.url() }) }), {
+      const session = await request("/tool_router/session", z.object({ session_id: nonEmpty, mcp: z.object({ url: z.url() }) }), {
         signal, method: "POST", headers: { ...scope(identity), "content-type": "application/json" },
         body: JSON.stringify({
           user_id: consumer.consumer_user_id,
@@ -149,7 +154,7 @@ export function createComposioProvider(fetcher = connectFetch, pollInterval = 2_
           execute: { enable_multi_execute: false },
         }),
       });
-      const mcpUrl = mcpEndpoint(session.mcp.url);
+      const mcpUrl = mcpEndpoint(session.mcp.url, session.session_id);
       await commit({ kind: "composio", account: org_member.email, ...identity, userId: consumer.consumer_user_id,
         dashboardSpace: org.slug ?? org.id, mcpUrl }).catch((error: unknown) => {
         if (!signal.aborted) console.warn("[Composio] Could not save the host connection");
