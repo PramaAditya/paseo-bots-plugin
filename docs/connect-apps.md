@@ -24,7 +24,7 @@ Add an entry to [the app registry](../shared/connect.ts). A standard OAuth MCP a
 
 Set the official MCP endpoint, permitted OAuth origins, and the minimum authorization scopes. Use the exact upstream tool names. Add the product icon to [the icon catalog](../shared/connect-icons.ts) and the English and Simplified Chinese descriptions to [the translations](../client/strings.ts). The registry supplies the app to settings, chat cards, and the server dispatcher.
 
-The [remote MCP provider](../server/connect-mcp.ts) uses Streamable HTTP and discovers the upstream input schemas. When a registry entry declares `readTools`, the [connection service](../server/connect.ts) filters discovery and dispatch through that list. Notion uses all tools advertised by its MCP server. The remote provider validates arguments against the current tool schema and preserves source links in results.
+The [remote MCP provider](../server/connect-mcp.ts) uses Streamable HTTP and discovers the upstream input schemas. When a registry entry declares `readTools`, the [connection service](../server/connect.ts) filters discovery and dispatch through that list. Composio filters direct tools against its server-side read allowlist at discovery and dispatch. The remote provider validates arguments against the current tool schema and preserves source links in results.
 
 ## Implement a provider when the protocol differs
 
@@ -42,7 +42,7 @@ The host store isolates connection records by app. Disconnect invalidates the au
 | App | Requirement | Authorization |
 | --- | --- | --- |
 | Obsidian | Desktop Obsidian 1.15.1+ and Local REST API 5.6.0+ on the Paseo daemon host. Enable HTTP on the default loopback address and port. | Enter the API key in the connection card or settings. Confirm each note write in the original Bot chat. |
-| Notion | Desktop browser on the Paseo host | Official MCP OAuth discovery, Dynamic Client Registration, and PKCE. Notion supplies the available tools and enforces workspace permissions. |
+| Composio | A browser and access to Composio on the Paseo host | The CLI browser approval binds a user credential to the host. A consumer project scopes the shared Tool Router MCP. Manage individual apps, including Notion, in the Composio dashboard. |
 | Feishu Docs | Install official `lark-cli` 1.0.101 or a compatible 1.x release on the host PATH. An absolute `PASEO_CONNECT_LARK_CLI` may point to the installed binary. | Configure the CLI on the Paseo daemon host. The plugin checks `lark-cli auth status --json` and uses its active user or app identity. Feishu evaluates permissions for each command. |
 | Apple apps | Paseo daemon on macOS with Node.js 20 or later. The plugin includes `mcp-icloud` 2.1.4. | Select **Connect** to check the local MCP server. macOS manages Automation access per app. |
 | Email | Use the existing account and provider requirements. | The **Email** row opens existing mailbox management. Sending and mail modifications keep their existing authorization and review behavior. |
@@ -86,9 +86,9 @@ Run type checks and the connector tests.
 ```sh
 npm run typecheck
 npm test
-node --experimental-strip-types --test tests/connect.test.mjs tests/connect-providers.test.mjs tests/agent-scope.test.mjs
+node --experimental-strip-types --test tests/connect.test.mjs tests/connect-providers.test.mjs tests/connect-composio.test.mjs tests/agent-scope.test.mjs
 ```
 
 In an isolated Paseo Web instance, open **Settings → Plugins → Paseo Bots → Connect apps**. Check the app's initial, pending, successful, cancelled, and disconnected states. In a foreground Bot chat, try “Summarize the project plan in Example Docs and include the source link.” Complete authorization only through the card and use **Continue query** or **Continue request**, as shown on the card. Verify that a second Bot can use the same host connection and that an ordinary workspace chat has no `bot_connect` tool. Check an old chat after disconnect. A controlled OAuth/MCP service can verify the protocol when provider accounts are unavailable.
 
-Include the registry, localized assets, provider code if needed, and the read-only test and example prompt. Document permissions and any account or host versions that still need real-world verification. See [Notion MCP](https://developers.notion.com/guides/mcp/overview), and the [official Feishu CLI](https://github.com/larksuite/cli).
+Include the registry, localized assets, provider code if needed, and the read-only test and example prompt. Document permissions and any account or host versions that still need real-world verification. See [Composio consumer agents](https://docs.composio.dev/docs/consumer-agents), and the [official Feishu CLI](https://github.com/larksuite/cli).

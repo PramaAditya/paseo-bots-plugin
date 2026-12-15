@@ -10,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { getGlobalDispatcher, MockAgent, setGlobalDispatcher } from "undici";
 import { connectApps } from "../shared/connect.ts";
 import { createConnect } from "../server/connect.ts";
+import { createComposioProvider } from "../server/connect-composio.ts";
 import { remoteMcpProvider } from "../server/connect-mcp.ts";
 import { larkCliProvider } from "../server/connect-lark.ts";
 import { obsidianProvider } from "../server/connect-obsidian.ts";
@@ -35,7 +36,7 @@ async function sandbox(t) {
   const lifetime = new AbortController();
   t.after(async () => { lifetime.abort(); await rm(root, { recursive: true, force: true }); });
   return { root, signal: lifetime.signal, connect: createConnect(root, lifetime.signal, {
-    "remote-mcp": remoteMcpProvider, "lark-cli": larkCliProvider,
+    "remote-mcp": remoteMcpProvider, composio: createComposioProvider(), "lark-cli": larkCliProvider,
     "apple-apps": createAppleAppsProvider(async () => fileURLToPath(new URL("..", import.meta.url))), obsidian: obsidianProvider,
   }) };
 }
@@ -273,7 +274,11 @@ else if (args.join(" ") === "auth status --json") {
 test("a localhost exclusion bypasses a failing HTTP proxy while external provider traffic reports it", async (t) => {
   const { connect } = await sandbox(t);
   const proxy = createServer();
-  proxy.on("connect", (_req, socket) => socket.end("HTTP/1.1 407 Proxy Authentication Required\r\nConnection: close\r\n\r\n"));
+  const targets = [];
+  proxy.on("connect", (request, socket) => {
+    targets.push(request.url);
+    socket.end("HTTP/1.1 407 Proxy Authentication Required\r\nConnection: close\r\n\r\n");
+  });
   await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
   t.after(() => proxy.close());
   override(t, "https_proxy", "http://127.0.0.1:" + proxy.address().port);
@@ -286,4 +291,8 @@ test("a localhost exclusion bypasses a failing HTTP proxy while external provide
   await connect.begin("notion", "en");
   const failed = await stateWhere(connect, "notion", ({ kind }) => kind !== "starting");
   assert.equal(failed.kind, "proxy_failed");
+  await connect.begin("composio", "en");
+  const composio = await stateWhere(connect, "composio", ({ kind }) => kind !== "starting");
+  assert.equal(composio.kind, "proxy_failed");
+  assert.ok(targets.includes("backend.composio.dev:443"));
 });

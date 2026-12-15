@@ -15,6 +15,9 @@ export const connectApps = {
     oauth: { origins: ["https://mcp.notion.com"], scopes: ["default"] },
     identityTool: "notion-get-self",
   },
+  composio: {
+    provider: "composio", name: "Composio", icon: "composio", description: "connectComposioDescription",
+  },
   "feishu-docs": {
     provider: "lark-cli", name: "Feishu Docs", icon: "feishu-docs", description: "connectFeishuDescription",
     installUrl: "https://github.com/larksuite/cli/blob/main/README.zh.md#安装与快速开始",
@@ -32,7 +35,7 @@ export const connectApps = {
 } as const satisfies Record<string, {
   name: string; icon: string; description: string; readTools?: readonly string[];
 } & ({ provider: "remote-mcp"; endpoint: string; identityTool?: string; oauth: { origins: readonly string[]; scopes: readonly string[] } } |
-  { provider: "lark-cli"; installUrl: string } | { provider: "apple-apps" | "obsidian" })>;
+  { provider: "lark-cli"; installUrl: string } | { provider: "apple-apps" | "obsidian" | "composio" })>;
 
 export const connectAppIds = Object.keys(connectApps).filter((id): id is keyof typeof connectApps => Object.hasOwn(connectApps, id));
 export const connectApp = z.enum(connectAppIds);
@@ -42,23 +45,30 @@ export const connectLocale = z.enum(["en", "zh"]);
 export type ConnectLocale = z.infer<typeof connectLocale>;
 
 const waiting = z.object({ kind: z.literal("waiting"), url: z.url(), saved: z.boolean().optional() });
-const errors = ["reauthorize", "cancelled", "failed", "permission", "proxy_failed"] as const;
+export const connectSettingsApps = connectAppIds.filter((id) => id !== "notion");
+export const currentConnectApp = (id: ConnectApp) => id === "notion" ? "composio" : id;
+
+const errors = ["timed_out", "reauthorize", "cancelled", "failed", "permission", "proxy_failed"] as const;
 export const connectState = z.discriminatedUnion("kind", [
   z.object({ kind: z.enum(["connect", "install_required", "platform_unsupported", "starting", ...errors]), saved: z.boolean().optional(),
     providerMessage: z.literal(feishuScopePolicyMessage).optional() }),
   waiting,
   z.object({ kind: z.literal("connected"), account: z.string(), revision: z.uuid(),
-    identity: z.enum(["user", "bot"]).optional(), providerMessage: z.literal(feishuScopePolicyMessage).optional() }),
+    identity: z.enum(["user", "bot"]).optional(), manageUrl: z.url().optional(), providerMessage: z.literal(feishuScopePolicyMessage).optional() }),
 ]);
 export type ConnectState = z.infer<typeof connectState>;
 export const connectCardKind = "bot-connect-app";
 export const connectCard = z.object({ id: z.uuid(), app: connectApp, permission: z.literal(true).optional() });
 export const connectReference = connectCard.pick({ id: true, app: true }).extend({ agentId: z.string().min(1) });
 
+export const connectedApp = z.object({ slug: z.string(), name: z.string() });
+export type ConnectedApp = z.infer<typeof connectedApp>;
+
 export const connectRpc = defineRpc({
   name: "connect-apps",
   input: z.discriminatedUnion("action", [
     z.object({ action: z.literal("list") }),
+    z.object({ action: z.literal("composio-apps"), revision: z.uuid() }),
     z.object({ action: z.enum(["status", "cancel", "disconnect", "recheck"]), app: connectApp }),
     z.object({ action: z.literal("begin"), app: connectApp, locale: connectLocale }),
     z.object({ action: z.literal("connect-obsidian"), key: obsidianKey, card: connectReference.optional() }),
@@ -66,7 +76,8 @@ export const connectRpc = defineRpc({
   ]),
   output: z.object({
     states: z.partialRecord(connectApp, connectState).optional(), state: connectState.optional(),
-    resumed: z.boolean().optional(), error: z.enum(["CONNECT_UNAVAILABLE", "CONNECT_BUSY"]).optional(),
+    resumed: z.boolean().optional(), error: z.enum(["CONNECT_UNAVAILABLE", "CONNECT_BUSY", "CONNECT_PROXY_FAILED"]).optional(),
+    apps: z.array(connectedApp).optional(),
     obsidianIssue: obsidianConnectionIssue.optional(),
   }),
 });

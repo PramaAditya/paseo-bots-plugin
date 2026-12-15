@@ -18,9 +18,14 @@ function oauth(credential: ConnectCredential) {
 
 async function session<T>(app: ConnectDefinition, raw: ConnectCredential, { signal }: ProviderContext, use: (client: Client) => Promise<T>) {
   const credential = oauth(raw);
-  const transport = new StreamableHTTPClientTransport(new URL(remote(app).endpoint), {
-    fetch: (url, init) => connectFetch(url, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal }),
-    requestInit: { redirect: "error", headers: { Authorization: "Bearer " + credential.accessToken } },
+  return withConnectMcp(remote(app).endpoint, { Authorization: "Bearer " + credential.accessToken }, signal, use);
+}
+
+export async function withConnectMcp<T>(url: string, headers: Record<string, string>, signal: AbortSignal,
+  use: (client: Client) => Promise<T>, fetcher = connectFetch) {
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    fetch: (url, init) => fetcher(url, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal }),
+    requestInit: { redirect: "error", headers },
   });
   const client = new Client({ name: "Paseo Bots", version: "1.0.0" });
   try {

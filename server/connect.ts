@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
-import { connectApp, connectAppIds, connectApps, type ConnectApp, type ConnectLocale, type ConnectState } from "../shared/connect.ts";
+import { connectApp, connectSettingsApps, connectApps, type ConnectApp, type ConnectLocale, type ConnectState } from "../shared/connect.ts";
+import { composioManageUrl } from "./connect-composio.ts";
 import { readJson, writeJson } from "./json-file.ts";
 import { createKeyedSerialQueue } from "./serial-queue.ts";
 import { ConnectError, connectCredential, type ConnectArgs, type ConnectCredential, type ConnectProvider, type ProviderContext } from "./connect-provider.ts";
@@ -28,6 +29,7 @@ export function createConnect(root: string, lifetime: AbortSignal, providers: Re
     const { account } = record.credential;
     const providerMessage = readPolicyMessages.get(id);
     return { kind: "connected", revision: record.revision, account,
+      ...(record.credential.kind === "composio" && { manageUrl: composioManageUrl(record.credential.dashboardSpace) }),
       ...(record.credential.kind === "lark" && { identity: record.credential.identity }),
       ...(providerMessage && { providerMessage }) };
   }
@@ -147,7 +149,8 @@ export function createConnect(root: string, lifetime: AbortSignal, providers: Re
         await queue(id)(async () => {
           if (attempts.get(id) !== attempt) return;
           attempts.delete(id);
-          feedback.set(id, { kind: error instanceof ConnectError ? error.state : "failed" });
+          feedback.set(id, { kind: signal.reason instanceof DOMException && signal.reason.name === "TimeoutError" ? "timed_out" :
+            error instanceof ConnectError ? error.state : "failed" });
         });
       });
       return { ...attempt.state, saved: current.saved };
@@ -169,6 +172,14 @@ export function createConnect(root: string, lifetime: AbortSignal, providers: Re
       return state(id);
     });
   }
+  function useRevision<T>(id: ConnectApp, revision: string, run: () => Promise<T>) {
+    return queue(id)(async () => {
+      const current = await state(id);
+      if (current.kind !== "connected" || current.revision !== revision) throw new Error("CONNECT_UNAVAILABLE");
+      lifetime.throwIfAborted();
+      return run();
+    });
+  }
   function useObsidian<T>(revision: string, run: (credential: Extract<ConnectCredential, { kind: "obsidian" }>, signal: AbortSignal) => Promise<T>) {
     return queue("obsidian")(async () => {
       const { file } = resolve("obsidian");
@@ -179,11 +190,11 @@ export function createConnect(root: string, lifetime: AbortSignal, providers: Re
       return run(record.credential, lifetime);
     });
   }
-  async function access<T>(id: ConnectApp, use: (record: Connection, context: ProviderContext) => Promise<T>) {
+  async function access<T>(id: ConnectApp, use: (record: Connection, context: ProviderContext) => Promise<T>, revision?: string) {
     const { app, file, provider } = resolve(id);
     const { record, context } = await queue(id)(async () => {
       let record = await saved(file);
-      if (!record || (await state(id)).kind !== "connected") throw new Error("CONNECT_UNAVAILABLE");
+      if (!record || (revision && revision !== record.revision) || (await state(id)).kind !== "connected") throw new Error("CONNECT_UNAVAILABLE");
       const lease = leases.get(id) ?? new AbortController();
       const context = { root: directory, signal: AbortSignal.any([lifetime, lease.signal]) };
       if (!await checkPrerequisites(id, context)) throw new Error("CONNECT_UNAVAILABLE");
@@ -209,7 +220,10 @@ export function createConnect(root: string, lifetime: AbortSignal, providers: Re
         await queue(id)(async () => {
           if ((await saved(file))?.revision === record.revision) {
             if (error.providerMessage) readPolicyMessages.set(id, error.providerMessage);
-            else feedback.set(id, { kind: error.state });
+            else {
+              invalidateLease(id);
+              feedback.set(id, { kind: error.state });
+            }
           }
         });
       }
@@ -221,7 +235,7 @@ export function createConnect(root: string, lifetime: AbortSignal, providers: Re
     return !("readTools" in app) || app.readTools.some((tool) => tool === name);
   }
   return {
-    state, cancel, begin, disconnect, configureObsidian, useObsidian,
+    state, cancel, begin, disconnect, configureObsidian, useObsidian, useRevision,
     recheck(id: ConnectApp) {
       return queue(id)(async () => {
         const { provider } = resolve(id);
@@ -231,7 +245,14 @@ export function createConnect(root: string, lifetime: AbortSignal, providers: Re
       });
     },
     async list() {
-      return Object.fromEntries(await Promise.all(connectAppIds.map(async (id) => [id, await state(id)])));
+      return Object.fromEntries(await Promise.all(connectSettingsApps.map(async (id) => [id, await state(id)])));
+    },
+    details(id: ConnectApp, revision: string) {
+      const { provider } = resolve(id);
+      return access(id, ({ credential }, context) => {
+        if (!provider.details) throw new Error("CONNECT_UNAVAILABLE");
+        return provider.details(credential, context);
+      }, revision);
     },
     tools(id: ConnectApp) {
       const { app, provider } = resolve(id);

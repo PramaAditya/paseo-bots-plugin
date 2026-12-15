@@ -25,7 +25,7 @@ test("authorization is only initiated by begin, and disconnect denies old caller
     ],
     read: async () => ({ source: "https://example.test/doc" }),
   };
-  const connect = createConnect(root, lifetime.signal, { "remote-mcp": adapter, "lark-cli": adapter, "apple-apps": adapter, obsidian: adapter });
+  const connect = createConnect(root, lifetime.signal, { "remote-mcp": adapter, composio: adapter, "lark-cli": adapter, "apple-apps": adapter, obsidian: adapter });
   assert.equal((await connect.state("notion")).kind, "connect");
   assert.equal(launches, 0);
   assert.equal((await connect.begin("notion", "en")).kind, "waiting");
@@ -63,10 +63,10 @@ test("the catalog lists current apps without probing provider prerequisites", as
     },
     authorize: () => assert.fail("These requests must not start authorization"),
   };
-  const connect = createConnect(root, lifetime.signal, { "remote-mcp": adapter, "lark-cli": adapter, "apple-apps": adapter, obsidian: adapter });
+  const connect = createConnect(root, lifetime.signal, { "remote-mcp": adapter, composio: adapter, "lark-cli": adapter, "apple-apps": adapter, obsidian: adapter });
 
   assert.deepEqual(await connect.list(), {
-    notion: { kind: "connect" }, "feishu-docs": { kind: "connect" }, "apple-apps": { kind: "connect" }, obsidian: { kind: "connect" },
+    composio: { kind: "connect" }, "feishu-docs": { kind: "connect" }, "apple-apps": { kind: "connect" }, obsidian: { kind: "connect" },
   });
   assert.deepEqual(checks, []);
 

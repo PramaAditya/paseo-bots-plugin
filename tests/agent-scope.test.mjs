@@ -188,6 +188,17 @@ test("only the Bot's bound or pending Agent receives its prompt and tools", asyn
     await writeFile(join(directory, "notion.json"), JSON.stringify({ revision,
       credential: { kind: "oauth", account: "Example team", clientId: "sample", accessToken: "fixture" },
     }), { mode: 0o600 });
+    assert.equal(card.app, "composio");
+    assert.equal((await connectRpc({ action: "status", app: "notion" }, { paseo })).state.kind, "connect");
+    assert.equal((await connectRpc({ action: "list" }, { paseo })).states.notion, undefined);
+    const historicalCardPath = join(directory, "chats", card.id + ".json");
+    const historicalCard = JSON.parse(await readFile(historicalCardPath, "utf8"));
+    await writeFile(historicalCardPath, JSON.stringify({ ...historicalCard, app: "notion" }));
+    await writeFile(join(directory, "composio.json"), JSON.stringify({ revision, credential: {
+      kind: "composio", account: "demo@example.test", userKey: "fixture-key",
+      orgId: "org_demo", projectId: "proj_demo", userId: "demo-user", dashboardSpace: "demo-workspace",
+      mcpUrl: "https://app.composio.dev/tool_router/v3/trs_demo/mcp",
+    } }), { mode: 0o600 });
     const input = { action: "continue", card: { ...card, agentId: agent.id }, revision, locale: "en" };
     assert.equal((await connectRpc({ ...input, revision: randomUUID() }, { paseo })).error, "CONNECT_UNAVAILABLE");
     assert.equal((await connectRpc({ ...input, card: { ...input.card, agentId: "copied-card" } }, { paseo })).error, "CONNECT_UNAVAILABLE");
@@ -197,8 +208,9 @@ test("only the Bot's bound or pending Agent receives its prompt and tools", asyn
     assert.equal(sentConnectQueries[0].id, agent.id);
     assert.match(sentConnectQueries[0].text, /Summarize the sample project plan in Notion\.$/);
     assert.equal(sentConnectQueries[0].options.messageId, card.id);
-    await connectRpc({ action: "disconnect", app: "notion" }, { paseo });
-    assert.equal((await connectRpc({ action: "status", app: "notion" }, { paseo })).state.kind, "connect");
+    await connectRpc({ action: "disconnect", app: "composio" }, { paseo });
+    assert.equal((await connectRpc({ action: "status", app: "composio" }, { paseo })).state.kind, "connect");
+    assert.match(await readFile(join(directory, "notion.json"), "utf8"), /Example team/);
   });
 
   await t.test("Obsidian connects in the owning chat and writes only after confirmation", async (t) => {

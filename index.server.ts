@@ -1,5 +1,6 @@
 import { createConnect } from "./server/connect";
 import { registerConnectAgent } from "./server/connect-agent";
+import { createComposioProvider } from "./server/connect-composio";
 import { remoteMcpProvider } from "./server/connect-mcp";
 import { larkCliProvider } from "./server/connect-lark";
 import { createAppleAppsProvider } from "./server/connect-apple";
@@ -115,7 +116,7 @@ export default function contribute(server: PluginServerContext) {
     return installation.path;
   }));
   const connectService = dataPath.then((path) => createConnect(path, lifetime.signal, {
-    "remote-mcp": remoteMcpProvider, "lark-cli": larkCliProvider, "apple-apps": appleAppsProvider, obsidian: obsidianProvider,
+    "remote-mcp": remoteMcpProvider, composio: createComposioProvider(), "lark-cli": larkCliProvider, "apple-apps": appleAppsProvider, obsidian: obsidianProvider,
   }));
   const connectAgent = registerConnectAgent(server, dataPath, connectService, async (agent) => {
     if (!foregroundDelegationSource(agent) || hasDelegationMarkers(agent) || agent.labels?.["paseo.parent-agent-id"]) return false;
@@ -2524,7 +2525,7 @@ export default function contribute(server: PluginServerContext) {
     if (!scheduledBot && foregroundDelegationSource(identity) && !hasDelegationMarkers(identity) && await mcpOwner(identity)) {
       request.tools.push(connectAgent.tool);
       request.appendSystemPrompt = [...(request.appendSystemPrompt ?? []),
-        "Use bot_connect for Notion, local Obsidian, and read-only Feishu Docs or macOS Apple apps requests. Stage Obsidian writes for user confirmation. Discover available tools with the user's original request before calling them. Use the existing mailbox tools for email accounts managed by Paseo."];
+        "Use bot_connect for local Obsidian and read-only Composio (including Notion), Feishu Docs, or macOS Apple apps requests. Stage Obsidian writes for user confirmation. Discover available tools with the user's original request before calling them. Use the existing mailbox tools for email accounts managed by Paseo."];
     }
     const delegated = Boolean(request.metadata[DELEGATION_TASK_KEY]);
     if (!scheduledBot && context?.paseo?.agents && request.reason === "resume") {

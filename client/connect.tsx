@@ -1,16 +1,17 @@
-import { useState, type ReactNode } from "react";
-import { Image, Linking, Platform, Pressable, View } from "react-native";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ActivityIndicator, AppState, Image, Linking, Platform, Pressable, Text, View, useWindowDimensions } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { openExternalUrl, useRpc, useTranslation, type PluginTimelineItemProps } from "@getpaseo/plugin/client";
-import { Modal } from "@getpaseo/plugin/client/ui";
+import { Icon, Modal, ScrollView } from "@getpaseo/plugin/client/ui";
 import type { z } from "zod";
-import { connectApps, connectAppIds, connectRpc, type connectCard, type ConnectApp, type ConnectLocale, type ConnectState } from "../shared/connect";
+import { connectApps, connectSettingsApps, currentConnectApp, connectRpc, type connectCard, type ConnectApp, type ConnectLocale, type ConnectState } from "../shared/connect";
+import { composioIcons } from "../shared/composio-icons";
 import { connectIcons } from "../shared/connect-icons";
 import { obsidianKey, type ObsidianConnectionIssue } from "../shared/obsidian";
 import { useAssistantData } from "./data";
 import { MailManagement, useMail } from "./mail-settings";
 import { messages } from "./strings";
-import { ActionBar, Button, ConfirmDelete, ConnectionStatus, Field, FieldGroup, ReadField, ModalLoading, ModalText, SettingsCard, SettingsCardGrid, Status, UiMetrics, useUiMetrics, row, wrapRow, type Theme } from "./ui";
+import { ActionBar, Button, ConfirmDelete, ConnectionStatus, Field, FieldGroup, ReadField, ModalLoading, ModalText, SettingsCard, SettingsCardGrid, Status, Tooltip, UiMetrics, useUiMetrics, row, wrapRow, type Theme } from "./ui";
 
 type Input = z.input<typeof connectRpc.input>;
 type Card = z.output<typeof connectCard>;
@@ -88,7 +89,7 @@ function useConnect(hostId: string) {
     else if (Platform.OS === "web") window.open(url, "_blank", "noopener,noreferrer");
     else void Linking.openURL(url).catch(() => setOpenError(true));
   }
-  return { t, query, language, act: mutation.mutate, busy: mutation.isPending, action: mutation.variables,
+  return { t, query, run, language, act: mutation.mutate, busy: mutation.isPending, action: mutation.variables,
     resumed: mutation.data?.resumed, error: mutation.error?.message, failed: openError || mutation.isError, link, addObsidian };
 }
 type ConnectUI = ReturnType<typeof useConnect>;
@@ -182,8 +183,8 @@ function present(theme: Theme, ui: ConnectUI, app: ConnectApp, state: ConnectSta
         ...(state.providerMessage && { title: t("connectPermission", labels), detail: t("connectFeishuPolicyHint"),
           secondary: t("connectProviderMessage", { message: state.providerMessage }) }) };
       return { title: t("connectConnectedTitle", labels),
-        detail: t(app === "notion" ? (ui.resumed ? "connectNotionResumed" : "connectNotionReady") : (ui.resumed ? "connectResumed" : "connectReadyHint"), labels),
-        secondary: state.account, controls: !ui.resumed && button(t(app === "notion" || app === "obsidian" ? "connectNotionContinue" : "connectContinue"),
+        detail: t(ui.resumed ? "connectResumed" : "connectReadyHint", labels),
+        secondary: state.account, controls: !ui.resumed && button(t(app === "obsidian" ? "connectRequestContinue" : "connectContinue"),
           () => act({ action: "continue", card, revision: state.revision, locale: language })) };
     }
     case "reauthorize": return app === "feishu-docs" ? {
@@ -200,16 +201,112 @@ function present(theme: Theme, ui: ConnectUI, app: ConnectApp, state: ConnectSta
       detail: t(app === "apple-apps" ? "connectApplePermissionHint" : state.providerMessage ? "connectFeishuPolicyHint" : "connectPermissionHint"),
       secondary: state.providerMessage && t("connectProviderMessage", { message: state.providerMessage }),
       controls: button(t("connectRecheck"), recheck) };
+    case "timed_out":
     case "cancelled":
     case "failed":
     case "proxy_failed": return {
-      title: t(state.kind === "cancelled" ? "connectCancelled" : "connectFailed", labels), status: t("connectIncomplete"),
+      title: t(state.kind === "timed_out" ? "connectComposioTimeout" : state.kind === "cancelled" ? "connectCancelled" : "connectFailed", labels), status: t("connectIncomplete"),
       detail: t(state.kind === "proxy_failed" ? "connectProxyFailed" : "connectRetryHint"),
       controls: button(t("retry"), begin),
     };
-    case "connect": return { title: t("connectNamed", labels), detail: card && t(app === "notion" ? "connectNotionNeeded" : "connectChatNeeded", labels),
-      secondary: card && t("connectChatScope"), controls: button(t(card ? "connectNamed" : "connectAction", labels), begin) };
+    case "connect": return { title: t("connectNamed", labels), detail: card && t("connectChatNeeded", labels),
+      secondary: card && app !== "composio" ? t("connectChatScope") : undefined, controls: button(t(card ? "connectNamed" : "connectAction", labels), begin) };
   }
+}
+
+function ComposioAppName({ theme, name }: { theme: Theme; name: string }) {
+  const { fontSize } = useUiMetrics();
+  const anchor = useRef<View>(null);
+  const id = useId();
+  const [truncated, setTruncated] = useState(false);
+  const [open, setOpen] = useState(false);
+  function reveal() {
+    if (Platform.OS === "web") {
+      const label = (anchor.current as unknown as HTMLElement | null)?.firstElementChild;
+      setOpen(!!label && label.scrollWidth > label.clientWidth);
+    } else if (truncated) setOpen(true);
+  }
+  return <View style={{ minWidth: 0, flex: 1, zIndex: open ? 2 : undefined }}>
+    <Pressable ref={anchor} accessible accessibilityLabel={name} aria-describedby={open ? id : undefined}
+      onHoverIn={reveal} onHoverOut={() => setOpen(false)} onFocus={reveal} onBlur={() => setOpen(false)}
+      onLongPress={reveal} onPressOut={() => { if (Platform.OS !== "web") setOpen(false); }}>
+      <ModalText theme={theme} numberOfLines={1}>{name}</ModalText>
+    </Pressable>
+    {Platform.OS !== "web" && <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={{ position: "absolute", left: 0, right: 0, opacity: 0 }}>
+      <Text style={{ fontSize }} onTextLayout={({ nativeEvent }) => setTruncated(nativeEvent.lines.length > 1)}>{name}</Text>
+    </View>}
+    {open && <Tooltip {...{ anchor, id, theme }} compact>
+      <ModalText theme={theme} size="caption" wrap>{name}</ModalText>
+    </Tooltip>}
+  </View>;
+}
+
+function ComposioApps({ theme, ui, hostId, revision }: { theme: Theme; ui: ConnectUI; hostId: string; revision: string }) {
+  const { t } = ui;
+  const { fontSize } = useUiMetrics();
+  const { width: screenWidth, fontScale = 1 } = useWindowDimensions();
+  const [width, setWidth] = useState(0);
+  const [atEnd, setAtEnd] = useState(false);
+  const available = width || screenWidth - 80;
+  const scale = Math.max(1, fontSize * fontScale / 14);
+  const wide = screenWidth > 520 * scale && available >= 430 * scale;
+  const narrow = screenWidth <= 335 * scale || available < 254 * scale;
+  const columns = wide ? 3 : narrow ? 1 : 2;
+  const height = Math.max(26, Math.ceil((fontSize + 4) * fontScale) + 4);
+  const gap = 6;
+  const { data: apps, isPending, isError, error, refetch } = useQuery({
+    queryKey: ["composio-apps", hostId, revision],
+    queryFn: async () => (await ui.run({ action: "composio-apps", revision })).apps ?? [],
+    retry: false, refetchOnMount: "always", refetchOnWindowFocus: "always",
+  });
+  const overflow = (apps?.length ?? 0) > columns * 4;
+  useEffect(() => { setAtEnd(false); }, [apps?.length, columns]);
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    const subscription = AppState.addEventListener("change", (status) => {
+      if (status === "active") void refetch();
+    });
+    return () => subscription.remove();
+  }, [refetch]);
+  return <View style={{ gap: 8 }} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
+    <View style={{ ...wrapRow, justifyContent: "space-between" }}>
+      <ModalText theme={theme} strong>{t("connectComposioApps")}</ModalText>
+      {!isError && apps && <ModalText theme={theme} muted>{apps.length}</ModalText>}
+    </View>
+    {isPending ? <View accessibilityRole="progressbar" accessibilityLabel={t("loading")} style={{ alignItems: "flex-start" }}>
+      <ActivityIndicator size="small" color={theme.colors.foregroundMuted} />
+    </View> : isError ? <View style={wrapRow}>
+      <Status theme={theme} text={t(error.message === "CONNECT_PROXY_FAILED" ? "connectProxyFailed" : "connectComposioAppsFailed")} />
+      <Button theme={theme} compact outline label={t("retry")} onPress={() => void refetch()} />
+    </View> : !apps?.length ? <ModalText theme={theme} muted wrap>{t("connectComposioEmpty")}</ModalText> :
+      <>
+      <ScrollView testID="connect-composio-apps" nestedScrollEnabled style={{ maxHeight: 4 * height + 3 * gap }}
+        contentContainerStyle={{ gap }} scrollEventThrottle={32}
+        onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) =>
+          setAtEnd(contentOffset.y + layoutMeasurement.height >= contentSize.height - 2)}>
+
+        {Array.from({ length: Math.ceil(apps.length / columns) }, (_, index) =>
+          <View key={index} style={{ ...row, columnGap: 12, height }}>
+            {Array.from({ length: columns }, (_, column) => {
+              const app = apps[index * columns + column];
+              const icon = app && Object.hasOwn(composioIcons, app.slug) ? composioIcons[app.slug] : undefined;
+              return <View key={column} style={{ ...row, gap: 6, flex: 1, minWidth: 0 }}>
+                {app && <>
+                  {icon ? <Image accessible={false} source={{ uri: icon }} resizeMode="contain"
+                    style={{ width: 16, height: 16, flexShrink: 0, tintColor: app.slug === "github" ? theme.colors.foreground : undefined }} /> :
+                    <Icon name="AppWindow" size={16} color={theme.colors.foregroundMuted} />}
+                  <ComposioAppName theme={theme} name={app.name} />
+                </>}
+              </View>;
+            })}
+          </View>)}
+      </ScrollView>
+      {overflow && <View style={{ opacity: atEnd ? 0 : 1 }} accessibilityElementsHidden={atEnd} aria-hidden={atEnd}>
+        <ModalText theme={theme} muted size="caption">{t("connectComposioScroll")}</ModalText>
+      </View>}
+      </>}
+  </View>;
 }
 
 export function ConnectSettings({ theme, hostId, mailInitially }: { theme: Theme; hostId: string; mailInitially: boolean }) {
@@ -225,12 +322,18 @@ export function ConnectSettings({ theme, hostId, mailInitially }: { theme: Theme
   const count = mail.connections.filter(({ status }) => status === "ready").length;
   const state = activeApp && query.data?.[activeApp];
   const connected = state?.kind === "connected";
+  const manageUrl = connected ? state.manageUrl : undefined;
   const panel = activeApp && state && present(theme, ui, activeApp, state, undefined, activeApp === "obsidian" ? () => setObsidianEditing(true) : undefined);
   const preparing = state?.kind === "starting" || (state?.kind === "connect" && ui.busy && ui.action?.action === "begin");
   function closeApp() {
     setActiveApp(undefined);
     setDisconnecting(undefined);
     setObsidianEditing(false);
+  }
+  function dismissApp() {
+    if (activeApp === "composio" && (state?.kind === "waiting" || state?.kind === "starting" || preparing)) {
+      ui.act({ action: "cancel", app: activeApp }, { onSuccess: closeApp });
+    } else closeApp();
   }
   function openApp(app: ConnectApp, current: ConnectState) {
     setActiveApp(app);
@@ -247,7 +350,7 @@ export function ConnectSettings({ theme, hostId, mailInitially }: { theme: Theme
       <Button theme={theme} quiet label={t("retry")} onPress={() => { void query.refetch(); void mail.query.refetch(); }} />
     </View>}
     <SettingsCardGrid>
-      {connectAppIds.map((app) => {
+      {connectSettingsApps.map((app) => {
         const item = query.data?.[app];
         if (!item) return null;
         const name = appName(app, t);
@@ -270,17 +373,31 @@ export function ConnectSettings({ theme, hostId, mailInitially }: { theme: Theme
     {mailView === "new" && <MailManagement theme={theme} data={data} id="" hostId={hostId}
       onCatalogBack={() => setMailView(null)} onInitialConnectClose={() => setMailView(null)} startConnecting />}
     {activeApp && state && panel && <Modal open
-      title={obsidianEditing ? t("connectNamed", { app: appName(activeApp, t) }) : connected ? t("connectAppDetails", { app: appName(activeApp, t) }) : panel.title}
+      title={obsidianEditing ? t("connectNamed", { app: appName(activeApp, t) }) : disconnecting === state && activeApp === "composio" ? t("connectDisconnectTitle", { app: "Composio" }) :
+        connected ? t("connectAppDetails", { app: appName(activeApp, t) }) : panel.title}
       icon={<ConnectIcon icon={connectApps[activeApp].icon} size={28} />}
-      onOpenChange={(open) => { if (!open) closeApp(); }}>
+      onOpenChange={(open) => { if (!open) dismissApp(); }}>
       <Modal.Content contentContainerStyle={{ paddingHorizontal: inset, paddingVertical: 16, gap: 8 }}>
-        {disconnecting === state ? <ConfirmDelete theme={theme}
+        {disconnecting === state ? <ConfirmDelete theme={theme} hideTitle={activeApp === "composio"}
           data={{ t, error: ui.failed ? t("connectUnavailable") : "", pending: ui.busy }}
-          title={t("connectDisconnectTitle", { app: appName(activeApp, t) })} description={t("connectDisconnectImpact")}
+          title={t("connectDisconnectTitle", { app: appName(activeApp, t) })} description={t(activeApp === "composio" ? "connectComposioDisconnect" : "connectDisconnectImpact")}
           confirmLabel={t("connectDisconnect")} onCancel={() => setDisconnecting(undefined)}
           onDelete={() => ui.act({ action: "disconnect", app: activeApp }, { onSuccess: closeApp })} />
           : obsidianEditing ? <ObsidianKeyForm theme={theme} ui={ui} close={closeApp} /> : <>
-          {state.kind === "connected" && <FieldGroup theme={theme}>
+          {state.kind === "connected" && (activeApp === "composio" ? <View style={{ gap: 16 }}>
+            <View testID="connect-composio-summary" style={{ gap: 12 }}>
+              {[
+                [t("connectComposioAccount"), state.account || t("connectAccountUnavailable")],
+                [t("connectScopeLabel"), t("connectScope")],
+              ].map(([label, value]) => <View key={label} style={{ ...row, gap: 12, minWidth: 0 }}>
+                <View style={{ width: 96 }}><ModalText theme={theme} muted numberOfLines={1}>{label}</ModalText></View>
+                <View style={{ flex: 1, minWidth: 0 }}><ModalText theme={theme} strong numberOfLines={1}>{value}</ModalText></View>
+              </View>)}
+            </View>
+            <FieldGroup theme={theme} testID="connect-composio-app-group">
+              <ComposioApps theme={theme} ui={ui} hostId={hostId} revision={state.revision} />
+            </FieldGroup>
+          </View> : <FieldGroup theme={theme}>
             <ReadField theme={theme} labelWidth={84}
               label={t(activeApp === "apple-apps" ? "host" : activeApp === "feishu-docs" ? "connectFeishuIdentity" : "connectAccount")}>
               <ModalText theme={theme} strong wrap>{state.account ||
@@ -289,13 +406,11 @@ export function ConnectSettings({ theme, hostId, mailInitially }: { theme: Theme
             <ReadField theme={theme} labelWidth={84} label={t("connectScopeLabel")}>
               <ModalText theme={theme} strong wrap>{t("connectScope")}</ModalText>
             </ReadField>
-          </FieldGroup>}
-          {preparing && <>
-            {activeApp === "notion" && <ModalText theme={theme} muted wrap>{t("connectPreparingAuthorization")}</ModalText>}
-            <ModalLoading theme={theme} label={t("loading")} />
-          </>}
+          </FieldGroup>)}
+          {preparing && <ModalLoading theme={theme} label={t("loading")} />}
           {panel.detail && <ModalText theme={theme} muted wrap>{panel.detail}</ModalText>}
-          {state.kind === "waiting" && <AuthorizationLink theme={theme} label={t("connectAuthorizationLink")} url={state.url} open={ui.link} />}
+          {activeApp === "composio" && !connected && <ModalText theme={theme} muted wrap>{t("connectComposioPrivacy")}</ModalText>}
+          {activeApp !== "composio" && state.kind === "waiting" && <AuthorizationLink theme={theme} label={t("connectAuthorizationLink")} url={state.url} open={ui.link} />}
           {panel.secondary && <ModalText theme={theme} muted size="caption" wrap>{panel.secondary}</ModalText>}
           {connected && activeApp === "apple-apps" && <ModalText theme={theme} muted wrap>{t("connectApplePermissionHint")}</ModalText>}
           {ui.failed && <Status theme={theme} text={t("connectUnavailable")} />}
@@ -304,7 +419,9 @@ export function ConnectSettings({ theme, hostId, mailInitially }: { theme: Theme
             {connected && activeApp === "obsidian" && <Button theme={theme} primary disabled={ui.busy} label={t("connectObsidianChangeKey")}
               onPress={() => setObsidianEditing(true)} />}
             {panel.controls}
-            {!connected && <Button theme={theme} outline compact label={t("reviewClose")} onPress={closeApp} />}
+            {activeApp === "composio" && manageUrl && <Button theme={theme} outline
+              icon="ExternalLink" label={t("connectComposioManage")} onPress={() => ui.link(manageUrl)} />}
+            {!connected && !(activeApp === "composio" && (preparing || state.kind === "waiting")) && <Button theme={theme} outline compact label={t("reviewClose")} onPress={closeApp} />}
           </ActionBar>
         </>}
       </Modal.Content>
@@ -333,7 +450,8 @@ export function ConnectCard(props: PluginTimelineItemProps<Card>) {
   return <UiMetrics compact={props.layout.compact || props.layout.platform !== "web"}><ConnectCardContent {...props} /></UiMetrics>;
 }
 
-function ConnectCardContent({ theme, host, item: { data }, agentId }: PluginTimelineItemProps<Card>) {
+function ConnectCardContent({ theme, host, item, agentId }: PluginTimelineItemProps<Card>) {
+  const data = { ...item.data, app: currentConnectApp(item.data.app) };
   const ui = useConnect(host.id);
   const { t, query } = ui;
   const state = query.data?.[data.app];
@@ -348,7 +466,9 @@ function ConnectCardContent({ theme, host, item: { data }, agentId }: PluginTime
     }} />,
     secondary: state.providerMessage && t("connectProviderMessage", { message: state.providerMessage }),
   } : state && present(theme, ui, data.app, state, { ...data, agentId });
-  const actions = (panel?.controls || query.isError) && <>
+  const manageUrl = data.app === "composio" && state?.kind === "connected" ? state.manageUrl : undefined;
+  const actions = (panel?.controls || query.isError || manageUrl) && <>
+    {manageUrl && <Button theme={theme} quiet icon="ExternalLink" label={t("connectComposioManage")} onPress={() => ui.link(manageUrl)} />}
     {query.isError && <Button theme={theme} quiet label={t("retry")} onPress={() => void query.refetch()} />}
     {!obsidianForm && panel?.controls}
   </>;
@@ -358,6 +478,8 @@ function ConnectCardContent({ theme, host, item: { data }, agentId }: PluginTime
     {obsidianForm ? <ObsidianKeyForm theme={theme} ui={ui} card={{ id: data.id, app: data.app, agentId }} /> : <>
       {panel?.detail && <ModalText theme={theme} wrap>{panel.detail}</ModalText>}
       {!!panel?.secondary && <ModalText theme={theme} size="caption" muted wrap>{panel.secondary}</ModalText>}
+      {data.app === "composio" && (state?.kind === "connect" || state?.kind === "waiting" || state?.kind === "reauthorize") &&
+        <ModalText theme={theme} size="caption" muted wrap>{t("connectComposioPrivacy")}</ModalText>}
     </>}
     {state?.kind === "starting" && <ModalText theme={theme} size="caption" muted>{t("loading")}</ModalText>}
     {(ui.failed || query.isError) && <Status theme={theme} text={t(ui.error === "CONNECT_BUSY" ? "connectBusy" : "connectUnavailable")} />}

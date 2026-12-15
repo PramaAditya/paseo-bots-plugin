@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ConnectDefinition, ConnectLocale, feishuScopePolicyMessage } from "../shared/connect.ts";
+import type { ConnectedApp, ConnectDefinition, ConnectLocale, feishuScopePolicyMessage } from "../shared/connect.ts";
 import { obsidianKey } from "../shared/obsidian.ts";
 
 const oauthCredential = z.object({
@@ -12,7 +12,12 @@ const larkCredential = z.object({ kind: z.literal("lark"), account: z.string(), 
   identity: z.enum(["user", "bot"]).default("user") });
 const appleCredential = z.object({ kind: z.literal("apple-apps"), account: z.string() });
 const obsidianCredential = z.object({ kind: z.literal("obsidian"), account: z.string(), key: obsidianKey });
-export const connectCredential = z.discriminatedUnion("kind", [oauthCredential, larkCredential, appleCredential, obsidianCredential]);
+export const composioCredential = z.object({
+  kind: z.literal("composio"), account: z.email(), userKey: z.string().min(1),
+  orgId: z.string().min(1), projectId: z.string().min(1), userId: z.string().min(1),
+  dashboardSpace: z.string().regex(/^[a-zA-Z0-9_-]+$/), mcpUrl: z.url(),
+});
+export const connectCredential = z.discriminatedUnion("kind", [oauthCredential, larkCredential, appleCredential, obsidianCredential, composioCredential]);
 export type ConnectCredential = z.infer<typeof connectCredential>;
 
 export const discoveredTool = z.object({
@@ -30,6 +35,7 @@ export type ConnectProvider = {
   inspect(app: ConnectDefinition, context: ProviderContext): Promise<"ready" | "install_required" | "platform_unsupported">;
   tools(app: ConnectDefinition, credential: ConnectCredential, context: ProviderContext): Promise<DiscoveredTool[]>;
   read(app: ConnectDefinition, credential: ConnectCredential, name: string, args: ConnectArgs, context: ProviderContext): Promise<unknown>;
+  details?(credential: ConnectCredential, context: ProviderContext): Promise<{ apps: ConnectedApp[]; manageUrl: string }>;
   refresh?(app: ConnectDefinition, credential: ConnectCredential, context: ProviderContext): Promise<ConnectCredential>;
   dispose?(credential: ConnectCredential, context: ProviderContext): Promise<void>;
 } & ({
@@ -47,9 +53,9 @@ export type ConnectProvider = {
 });
 
 export class ConnectError extends Error {
-  readonly state: "cancelled" | "failed" | "permission" | "proxy_failed" | "reauthorize";
+  readonly state: "timed_out" | "cancelled" | "failed" | "permission" | "proxy_failed" | "reauthorize";
   readonly providerMessage?: typeof feishuScopePolicyMessage;
-  constructor(state: "cancelled" | "failed" | "permission" | "proxy_failed" | "reauthorize",
+  constructor(state: ConnectError["state"],
     providerMessage?: typeof feishuScopePolicyMessage) {
     super(state);
     this.state = state;
