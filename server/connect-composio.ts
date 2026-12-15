@@ -163,15 +163,16 @@ export function createComposioProvider(fetcher = connectFetch, pollInterval = 2_
     },
     async details(raw, { signal }) {
       const credential = composio(raw);
-      const headers = { "x-user-api-key": credential.userKey, "x-org-id": credential.orgId };
+      const headers = scope(credential);
       const page = await request("/org/consumer/connected_toolkits?" + new URLSearchParams({ user_id: credential.userId }),
-        z.object({ toolkits: z.array(slug), project_nano_id: nonEmpty, user_id: nonEmpty }), { signal, headers }).catch(async (error: unknown) => {
+        z.object({ toolkits: z.array(slug), project_nano_id: nonEmpty.optional(), user_id: nonEmpty.optional() }), { signal, headers }).catch(async (error: unknown) => {
         if (!(error instanceof ConnectError) || error.state !== "reauthorize") throw error;
         // An app-list permission error can coexist with a valid MCP credential.
-        await request("/auth/session/info", z.object({}), { signal, headers: scope(credential) });
+        await request("/auth/session/info", z.object({}), { signal, headers });
         throw new ConnectError("failed");
       });
-      if (page.project_nano_id !== credential.projectId || page.user_id !== credential.userId) throw new ConnectError("failed");
+      if ((page.project_nano_id !== undefined && page.project_nano_id !== credential.projectId) ||
+          (page.user_id !== undefined && page.user_id !== credential.userId)) throw new ConnectError("failed");
       const names = [...new Set(page.toolkits.map((name) => name.toLowerCase()))];
       const apps: ConnectedApp[] = [];
       for (let i = 0; i < names.length; i += 8) {

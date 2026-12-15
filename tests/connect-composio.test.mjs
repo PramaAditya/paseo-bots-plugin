@@ -83,10 +83,13 @@ async function fixture(t, { expiresIn = 60_000 } = {}) {
       return Response.json({ session_id: "trs_demo", mcp: { type: "http", url: controls.mcpUrl } });
     }
     if (path === "/org/consumer/connected_toolkits") {
-      assert.equal(headers.get("x-org-id"), "org_personal");
+      scoped();
       assert.equal(target.searchParams.get("user_id"), "demo-user");
       if (controls.appsDown || controls.expired) return Response.json({}, { status: 401 });
-      return Response.json({ project_nano_id: "proj_personal", user_id: "demo-user", toolkits: controls.apps ?? ["github", "GitHub", "notion"] });
+      return Response.json({
+        ...(!controls.omitListScope && { project_nano_id: controls.listProject ?? "proj_personal", user_id: "demo-user" }),
+        toolkits: controls.apps ?? ["github", "GitHub", "notion"],
+      });
     }
     if (path.startsWith("/toolkits/")) {
       const slug = path.split("/").at(-1);
@@ -249,4 +252,17 @@ test("Composio rejects MCP addresses from a different origin or session", async 
       assert.deepEqual(controls.calls, []);
     });
   }
+});
+
+test("Composio lists apps when the API omits echoed project and user IDs", async (t) => {
+  const { controls, connect, state } = await fixture(t);
+  controls.linked = true;
+  controls.omitListScope = true;
+  await connect.begin("composio", "en");
+  const { revision } = await state("connected");
+  const { apps } = await connect.details("composio", revision);
+  assert.deepEqual(apps.map(({ name }) => name), ["GitHub", "Notion"]);
+  controls.omitListScope = false;
+  controls.listProject = "proj_other";
+  await assert.rejects(connect.details("composio", revision), { message: "failed" });
 });
