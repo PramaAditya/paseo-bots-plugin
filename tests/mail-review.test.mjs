@@ -204,10 +204,18 @@ test("chat, schedule and event sends require review unless the host configured t
   assert.match((await chat({ ...request, sender: "billing@example.invalid" })).text, /MAIL_DEFAULT_CONFLICT.*Work/);
   const drafts = [(await chat(request)).structuredContent];
 
-  const scheduled = await sendTool(agentRequest(scheduleAgent, bots, scheduleSpace, { reason: "create", background: true,
-    labels: { "paseo.schedule-id": scheduleId, "paseo.schedule-run": runId } }));
+  const scheduledRequest = agentRequest(scheduleAgent, bots, scheduleSpace, { reason: "create", background: true,
+    labels: { "paseo.schedule-id": scheduleId, "paseo.schedule-run": runId } });
+  const scheduled = await sendTool(scheduledRequest);
+  const connect = scheduledRequest.tools.find(({ name }) => name === "bot_connect");
+  assert.ok(connect);
+  const scheduledAgent = { ...scheduledRequest, id: scheduleAgent };
+  const discover = () => connect.execute({ action: "discover", app: "notion", task: "List tools" },
+    { agent: scheduledAgent, paseo: { agents: { ref: () => ({ refresh: async () => ({ agent: scheduledAgent }) }) } } });
+  assert.equal((await discover()).text, "CONNECT_UNAVAILABLE");
   assert.equal((await scheduled(request)).structuredContent.status, "awaiting_confirmation");
   runningAgent = scheduleAgent;
+  assert.match((await discover()).text, /connection card/);
   drafts.push((await scheduled(request)).structuredContent);
 
   const events = createEventTasks(root);

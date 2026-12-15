@@ -32,7 +32,7 @@ const toolInput = z.strictObject({
 const canRetry = new Set(["CONNECT_INVALID_ARGUMENTS", "CONNECT_TOOL_DENIED", "CONNECT_UNAVAILABLE"]);
 
 export function registerConnectAgent(server: PluginServerContext, root: Promise<string>, service: Promise<ReturnType<typeof createConnect>>,
-  ownsChat: (agent: Agent) => Promise<boolean>) {
+  ownsChat: (agent: Agent, paseo: Paseo) => Promise<boolean>) {
   const queue = createKeyedSerialQueue<string>();
   const obsidianReviews = createObsidianReviews(root);
   const pending = new Map<string, TimelineItem[]>();
@@ -52,7 +52,7 @@ export function registerConnectAgent(server: PluginServerContext, root: Promise<
   const cardPath = async (id: string) => join(await root, "connect", "chats", id + ".json");
   async function validChat(paseo: Paseo, id: string) {
     const agent = (await paseo.agents.ref(id).refresh())?.agent;
-    return agent?.id === id && await ownsChat(agent);
+    return agent?.id === id && await ownsChat(agent, paseo);
   }
 
   server.handle(connectRpc, async (input, { paseo }) => {
@@ -134,7 +134,7 @@ export function registerConnectAgent(server: PluginServerContext, root: Promise<
           return error instanceof Error && error.message === "OBSIDIAN_CONNECTION_CHANGED" ? "connection_changed" : "failed";
         }
       });
-      return { state };
+      return state === undefined ? {} : { state };
     } catch {
       return {};
     }

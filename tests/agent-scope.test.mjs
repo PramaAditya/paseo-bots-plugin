@@ -411,8 +411,29 @@ test("only the Bot's bound or pending Agent receives its prompt and tools", asyn
     assert.ok(!isolated.appendSystemPrompt?.join(" ").includes("a personal bot in Paseo"));
   }
 
+  await writeFile(join(home, "plugin-data", "personal-assistants", "connect", "obsidian.json"), JSON.stringify({
+    revision: randomUUID(), credential: { kind: "obsidian", account: "Obsidian", key: "fixture-obsidian-key" },
+  }), { mode: 0o600 });
+  async function checkConnect(req, agent, host) {
+    const tool = req.tools.find(({ name }) => name === "bot_connect");
+    assert.ok(tool, "Bot chat exposes bot_connect");
+    const input = { action: "discover", app: "obsidian", task: "List notes" };
+    const result = await tool.execute(input, { agent, paseo: host });
+    assert.ok(JSON.parse(result.text).tools.some(({ name }) => name === "read_obsidian_note"));
+  }
+
+  await t.test("Connect follows the bound Bot into the background", async () => {
+    const req = request(opened.agentId, metadata, { background: true });
+    await open({ request: req }, { paseo });
+    const agent = { ...(await paseo.agents.ref(req.agentId).refresh()).agent, background: true };
+    await checkConnect(req, agent, { agents: { ref: () => ({ refresh: async () => ({ agent }) }) } });
+  });
+
   const newTab = request("new-tab-agent", metadata);
   await open({ request: newTab }, { paseo });
+  await t.test("Connect works in another Bot tab", async () => {
+    await checkConnect(newTab, (await paseo.agents.ref(newTab.agentId).refresh()).agent, paseo);
+  });
   assert.ok(newTab.tools.some(({ name }) => name === "bot_mem_upsert"));
   assert.ok(newTab.tools.some(({ name }) => name === "bot_skills"));
   assert.ok(newTab.appendSystemPrompt?.length);
@@ -663,6 +684,10 @@ test("only the Bot's bound or pending Agent receives its prompt and tools", asyn
     assert.equal(launches.get(started.agentId).parent.agentId, cross.id);
     const receiver = agents.get(started.agentId);
     const receiverTools = await catalog(receiver);
+    await checkConnect(receiverTools, receiver, scoped);
+    receiver.background = true;
+    await checkConnect(await catalog(receiver), receiver, scoped);
+    receiver.background = false;
     assert.equal((await delegate(receiverTools, receiver, "Ally")).text, "BOT_DELEGATION_CYCLE");
     const grandchild = child("receiver-ordinary-child", receiver, { cwd: cross.cwd, workspaceId: cross.workspaceId });
     const grandchildTools = await catalog(grandchild);
@@ -1084,6 +1109,9 @@ test("only the Bot's bound or pending Agent receives its prompt and tools", asyn
     const [run] = await tasks.pending();
     await tasks.claim(run.id, opened.agentId);
     const agent = { id: run.id, cwd, background: true, metadata: { [EVENT_RUN_KEY]: run.id } };
+    const req = request(run.id, agent.metadata, { background: true });
+    await open({ request: req }, { paseo });
+    await checkConnect(req, agent, { agents: { ref: () => ({ refresh: async () => ({ agent }) }) } });
     await turnBefore({ agent, turnId: "event-turn" });
     const list = async () => (await rpc({ op: "list", local: true }, { paseo })).bots.find(({ id }) => id === "primary");
     assert.equal((await list()).running, true);
@@ -1280,6 +1308,9 @@ test("only the Bot's bound or pending Agent receives its prompt and tools", asyn
     assert.equal(reopenedBot.error, undefined);
     assert.equal(createdExtra, false);
     assert.equal(reopenedBot.agent?.id, existingTab.id);
+    const resumed = request(existingTab.id, existingTab.metadata, { cwd: tabCwd, workspaceId: existingTab.workspaceId, reason: "resume" });
+    await open({ request: resumed }, { paseo: scopedPaseo });
+    await checkConnect(resumed, existingTab, scopedPaseo);
   });
 
   await t.test("a persisted successor keeps its verified secondary MCP access read-only", async () => {

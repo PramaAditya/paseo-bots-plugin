@@ -101,14 +101,18 @@ export function createDelegations(root: string, stopped: () => boolean) {
   async function matchingDelegation(agent: AgentIdentity) {
     const record = await read(agent.metadata?.[DELEGATION_TASK_KEY]);
     if (record && record.agentId === agent.id && record.botId === agent.metadata?.[DELEGATION_BOT_KEY] &&
-      record.cwd === agent.cwd && record.workspaceId === agent.workspaceId && !agent.background) return record;
+      record.cwd === agent.cwd && record.workspaceId === agent.workspaceId) return record;
   }
 
-  async function identity(agent: AgentIdentity) {
+  async function chatIdentity(agent: AgentIdentity) {
     const record = await matchingDelegation(agent);
     const parentId = agent.parentAgentId ?? agent.labels?.["paseo.parent-agent-id"];
     const parentServerId = agent.labels?.["paseo.parent-server-id"];
     if (record && record.source.agentId === parentId && (!parentServerId || parentServerId === record.source.serverId)) return record;
+  }
+
+  async function identity(agent: AgentIdentity) {
+    if (!agent.background) return chatIdentity(agent);
   }
 
   async function* ancestorBots(source: Source) {
@@ -294,8 +298,9 @@ export function createDelegations(root: string, stopped: () => boolean) {
 
   return {
     identity,
+    chatIdentity,
     async detached(agent: AgentIdentity) {
-      if (!agent.parentAgentId && !agent.labels?.["paseo.parent-agent-id"]) return matchingDelegation(agent);
+      if (!agent.background && !agent.parentAgentId && !agent.labels?.["paseo.parent-agent-id"]) return matchingDelegation(agent);
     },
     hasRecords: async () => (await files()).some((name) => name.endsWith(".json")),
     assertAcyclic,

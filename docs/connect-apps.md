@@ -35,7 +35,7 @@ Use the [provider contract](../server/connect-provider.ts). The [Feishu CLI adap
 - `tools` returns read tool metadata. `read` validates its arguments and performs the bounded read. Use a fixed CLI executable and argument array and verify that the CLI is still using the connected identity.
 - Add `refresh` or `dispose` if the provider needs them. Emit only safe connection states and explicitly approved provider messages. Keep tokens, device codes, secrets, and unfiltered diagnostics server-side. Reuse [the HTTP proxy dispatcher](../server/http-proxy.ts) and honor the launching environment's proxy exclusions.
 
-The host store isolates connection records by app. Disconnect invalidates the authorization revision and aborts active calls. The chat tool is scoped to verified foreground Bot sessions. The app contract exposes tool discovery and invocation.
+The host store isolates connection records by app. Disconnect invalidates the authorization revision and aborts active calls. The tool is available to verified Bot sessions, including delegated chats, scheduled runs and event tasks. Ordinary workspace sessions cannot use it. The app contract exposes tool discovery and invocation.
 
 ## Host setup
 

@@ -118,10 +118,7 @@ export default function contribute(server: PluginServerContext) {
   const connectService = dataPath.then((path) => createConnect(path, lifetime.signal, {
     "remote-mcp": remoteMcpProvider, composio: createComposioProvider(), "lark-cli": larkCliProvider, "apple-apps": appleAppsProvider, obsidian: obsidianProvider,
   }));
-  const connectAgent = registerConnectAgent(server, dataPath, connectService, async (agent) => {
-    if (!foregroundDelegationSource(agent) || hasDelegationMarkers(agent) || agent.labels?.["paseo.parent-agent-id"]) return false;
-    return Boolean(await mcpOwner(agent));
-  });
+  const connectAgent = registerConnectAgent(server, dataPath, connectService, canConnect);
   const mcpStdio = createPrivateMcpStdio(lifetime.signal);
   const mcpLaunchQueue = createSerialQueue();
   let mcpHttp: ReturnType<typeof startPrivateMcpHttp> | undefined;
@@ -392,6 +389,28 @@ export default function contribute(server: PluginServerContext) {
       return bot && isBotMember(store, bot, agent) ? bot : undefined;
     }
     return bots.find((bot) => isBotMember(store, bot, agent));
+  }
+
+  async function canConnect(agent: AgentIdentity, paseo: Paseo) {
+    if (agent.archivedAt || agent.metadata?.[EXTRACTOR_METADATA_KEY] !== undefined) return false;
+    const store = await ready;
+    if (trustedHubExecution(agent)) return Boolean(await resolveBotForAgent(store, await store.list(), agent));
+    if (agent.metadata?.[unverifiedHubLaunch] === true) return false;
+    if (agent.metadata?.[EVENT_RUN_KEY] !== undefined || mcpScheduleAgents.has(agent.id) ||
+        agent.labels?.["paseo.schedule-run"] || agent.labels?.["paseo.schedule-id"] ||
+        agent.metadata?.[scheduleRunKey] !== undefined) return Boolean(await mcpOwner(agent, "refresh"));
+    if (hasDelegationMarkers(agent)) {
+      const record = await (await delegations).chatIdentity(agent);
+      return Boolean(record && (await store.list()).some((bot) => bot.id === record.botId && agent.cwd === store.workspace(bot.id)));
+    }
+    if (!agent.workspaceId) return false;
+    const bots = await store.list();
+    const bot = await resolveBotForAgent(store, bots, agent);
+    if (!bot) return bots.some((item) => isVerifiedSecondaryChat(item, agent) && agent.cwd === store.workspace(item.id) &&
+      !item.history.includes(agent.id) && !agent.parentAgentId && !agent.labels?.["paseo.parent-agent-id"]);
+    if (agent.id === bot.agentId || agent.id === openingBots.get(bot.id) || agent.workspaceId === bot.mcpChatWorkspaceId) return true;
+    const workspace = await paseo.workspaces.ref(agent.workspaceId).refresh().catch(() => null);
+    return workspace?.id === agent.workspaceId && isBotWorkspace(workspace, agent.cwd, join(await dataPath, "bots"));
   }
 
   async function assertBotAgent(paseo: Paseo, store: Awaited<typeof ready>, bot: Assistant, agentId: string) {
@@ -2454,6 +2473,12 @@ export default function contribute(server: PluginServerContext) {
     return instructions ? "Shared Bot instructions:\n" + instructions : "";
   }
 
+  function attachConnect(request: import("@getpaseo/plugin/server").PluginSessionOpenRequest) {
+    request.tools.push(connectAgent.tool);
+    request.appendSystemPrompt = [...(request.appendSystemPrompt ?? []),
+      "Use bot_connect for local Obsidian and read-only Composio (including Notion), Feishu Docs, or macOS Apple apps requests. Stage Obsidian writes for user confirmation. Discover available tools with the original request or configured task before calling them. If a background task needs authorization or confirmation, report that it is pending. Use the existing mailbox tools for email accounts managed by Paseo."];
+  }
+
   server.addHook("agent.open.before", async ({ request }, context) => {
     if (request.reason !== "create" && context?.paseo?.agents) {
       // Reopening a secondary chat can go through the native workspace instead of the Bot sidebar.
@@ -2467,6 +2492,7 @@ export default function contribute(server: PluginServerContext) {
       const admitted = await admitHubRun(request.agentId, event, request.reason);
       if (!admitted) return request;
       const bot = await (await ready).get(admitted.binding.botId);
+      attachConnect(request);
       const memoryContext = bot.memoryEnabled ? await (await memoriesReady).buildPromptContext(bot.id, 1800) : "";
       request.tools.push(readBotSkill, ...(bot.memoryEnabled ? readMemoryTools : []));
       request.appendSystemPrompt = [...(request.appendSystemPrompt ?? []), [
@@ -2483,6 +2509,7 @@ export default function contribute(server: PluginServerContext) {
       const bot = (await store.list()).find(({ id }) => id === run.botId);
       if (!bot || request.cwd !== store.workspace(bot.id)) return request;
       await attachPrivateMcp(request);
+      attachConnect(request);
       if (run.mail) {
         request.appendSystemPrompt = [...(request.appendSystemPrompt ?? []),
           "Read the current email using mail_read_current when needed. Follow the configured task only.",
@@ -2516,17 +2543,13 @@ export default function contribute(server: PluginServerContext) {
       metadata: request.metadata,
     };
     const bot = scheduledBot ?? await resolveBotForAgent(store, bots, identity);
+    if (scheduledBot || await canConnect(identity, context.paseo)) attachConnect(request);
     if (!scheduledBot && foregroundDelegationSource(identity) &&
         (bot || ordinaryDelegationSource(store, bots, identity, join(await dataPath, "bots")))) {
       request.tools.push(delegate);
       request.appendSystemPrompt = [...(request.appendSystemPrompt ?? []), delegationGuidance, botDiscoveryGuidance];
     }
     if (!bot) return request;
-    if (!scheduledBot && foregroundDelegationSource(identity) && !hasDelegationMarkers(identity) && await mcpOwner(identity)) {
-      request.tools.push(connectAgent.tool);
-      request.appendSystemPrompt = [...(request.appendSystemPrompt ?? []),
-        "Use bot_connect for local Obsidian and read-only Composio (including Notion), Feishu Docs, or macOS Apple apps requests. Stage Obsidian writes for user confirmation. Discover available tools with the user's original request before calling them. Use the existing mailbox tools for email accounts managed by Paseo."];
-    }
     const delegated = Boolean(request.metadata[DELEGATION_TASK_KEY]);
     if (!scheduledBot && context?.paseo?.agents && request.reason === "resume") {
       const { paseo } = context;
