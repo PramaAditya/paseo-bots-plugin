@@ -5,6 +5,9 @@ import { obsidianConnectionIssue, obsidianKey } from "./obsidian.ts";
 export const feishuScopePolicyMessage = "The requested scope is blocked by data security policy. Please check your data security settings. Access denied due to platform policy. If you have questions, contact customer support for help.";
 
 export const connectApps = {
+  composio: {
+    provider: "composio", name: "Composio", icon: "composio", description: "connectComposioDescription",
+  },
   obsidian: {
     provider: "obsidian", name: "Obsidian", icon: "obsidian", description: "connectObsidianDescription",
     readTools: ["search_obsidian_notes", "read_obsidian_note"],
@@ -14,9 +17,6 @@ export const connectApps = {
     endpoint: "https://mcp.notion.com/mcp",
     oauth: { origins: ["https://mcp.notion.com"], scopes: ["default"] },
     identityTool: "notion-get-self",
-  },
-  composio: {
-    provider: "composio", name: "Composio", icon: "composio", description: "connectComposioDescription",
   },
   "feishu-docs": {
     provider: "lark-cli", name: "Feishu Docs", icon: "feishu-docs", description: "connectFeishuDescription",

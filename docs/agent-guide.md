@@ -144,7 +144,7 @@ For a Bot with private MCP configuration, an existing chat can become the main c
 
 ## Connect apps for document requests
 
-Open **Settings → Plugins → Paseo Bots → Connect apps** to check Obsidian, Composio, Feishu Docs, Apple apps, and Email on the current host. Choose **Connect** to check what an app requires on that host. Open **Details** for connection information or to disconnect. App connections are shared by foreground Bots on that host. Providers continue to enforce the user's account and organization permissions.
+Open **Settings → Plugins → Paseo Bots → Connect apps** to check Composio, Obsidian, Feishu Docs, Apple apps, and Email on the current host. Choose **Connect** to check what an app requires on that host. Open **Details** for connection information or to disconnect. App connections are shared by foreground Bots on that host. Providers continue to enforce the user's account and organization permissions.
 
 Obsidian, Composio, and Feishu Docs use rounded app icons in the settings list and chat connection cards. The Obsidian write review card uses the same icon.
 
