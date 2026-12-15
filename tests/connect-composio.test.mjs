@@ -26,6 +26,7 @@ async function fixture(t, { expiresIn = 60_000 } = {}) {
     const headers = new Headers(options.headers);
     const path = target.pathname.replace(/^\/api\/v3\.1/, "");
     controls.requests.push(path);
+    if (path === controls.failedPath) return Response.json({ error: "private payload with fake-private-key" }, { status: 422 });
     function scoped() {
       for (const [key, value] of Object.entries(credentials)) assert.equal(headers.get(key), value);
     }
@@ -211,4 +212,16 @@ test("Composio distinguishes a failed app list from an expired login", async (t)
   controls.expired = true;
   await assert.rejects(connect.details("composio", connected.revision), { message: "reauthorize" });
   assert.equal((await connect.state("composio")).kind, "reauthorize");
+});
+
+test("failed Composio browser sign-in logs the failing stage and status without credentials", async (t) => {
+  const warning = t.mock.method(console, "warn", () => {});
+  const { controls, connect, state } = await fixture(t);
+  controls.linked = true;
+  controls.failedPath = "/tool_router/session";
+  await connect.begin("composio", "en");
+  await state("failed");
+  const messages = warning.mock.calls.map(({ arguments: args }) => args.join(" "));
+  assert.deepEqual(messages, ["[Composio] /tool_router/session: HTTP 422"]);
+  assert.doesNotMatch(messages.join(" "), /fake-private-key|fake-login|private payload/);
 });
