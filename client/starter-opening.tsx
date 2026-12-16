@@ -8,9 +8,21 @@ import { messages } from "./strings";
 import { Button, ModalText, row, useUiMetrics, type Theme } from "./ui";
 import { Text } from "./rnr/text";
 
-export function StarterOpening({ theme, agentId, hostId, owner, name, avatar, open }: {
-  theme: Theme; agentId: string; hostId: string; owner: string; name: string; avatar: ReactNode; open(create: boolean): void;
-}) {
+type Props = {
+  theme: Theme; agentId?: string; workspaceId?: string; navigate(id: string): void; hostId: string; owner: string; name: string; avatar: ReactNode; open(create: boolean): void;
+};
+
+export function StarterOpening(props: Props) {
+  return props.agentId ? <AgentOpening {...props} agentId={props.agentId} /> : <Opening {...props} />;
+}
+
+function AgentOpening(props: Props & { agentId: string }) {
+  const { agentId: id, hostId } = props;
+  const status = useAgent({ kind: "agent", id, hostId, key: JSON.stringify([hostId, id]) }, a => a.status);
+  return <Opening {...props} status={status} />;
+}
+
+function Opening({ theme, agentId, workspaceId, navigate, hostId, owner, name, avatar, open, status }: Props & { status?: string | null }) {
   const { t } = useTranslation(messages);
   const { target, fontSize, monoFontFamily } = useUiMetrics();
   const { height } = useWindowDimensions();
@@ -21,9 +33,9 @@ export function StarterOpening({ theme, agentId, hostId, owner, name, avatar, op
   const [error, setError] = useState("");
   const [attempt, setRetry] = useState<{ revision: number; id: string }>();
   const lock = useRef(false);
-  const status = useAgent({ kind: "agent", id: agentId, hostId, key: JSON.stringify([hostId, agentId]) }, a => a.status);
+  const request = useRef<string | undefined>(undefined);
   const query = useQuery({ queryKey: ["starters", hostId, owner, "intro", agentId, status], enabled: !sent,
-    retry: false, queryFn: () => invoke({ op: "intro", owner, agentId }) });
+    retry: false, queryFn: () => invoke(agentId ? { op: "intro", owner, agentId } : { op: "get", owner }) });
   const config = query.data?.config;
   if (sent || query.data?.started || status === "running" || status === "closed" || query.isLoading) return null;
   if (!config) return <Button theme={theme} label={t("retry")} onPress={() => void query.refetch()} />;
@@ -37,7 +49,14 @@ export function StarterOpening({ theme, agentId, hostId, owner, name, avatar, op
     setError("");
     setRetry(undefined);
     try {
-      const result = await invoke({ op: "send", agentId, owner, id: item.id, revision });
+      const result = await invoke(agentId ? { op: "send", agentId, owner, id: item.id, revision }
+        : { op: "start", workspaceId: workspaceId!, owner, id: item.id, revision,
+          requestId: request.current ??= Date.now() + "-" + Math.random().toString(36).slice(2) });
+      if (result.agentId) {
+        request.current = undefined;
+        navigate(result.agentId);
+        return;
+      }
       if (result.started || result.error === "starterStarted") setSent(true);
       else if (result.error === "starterStale") {
         setError(result.error);
@@ -65,18 +84,18 @@ export function StarterOpening({ theme, agentId, hostId, owner, name, avatar, op
     <Text style={{ marginTop: 10, marginBottom: 22, fontFamily: monoFontFamily, fontSize: fontSize + 2, textAlign: "center", color: colors.foreground }}>
       {t("starterChat", { name })}
     </Text>
+    {!items.length && <Button theme={theme} icon="Plus" label={t("starterCreate")} outline onPress={edit} />}
     <View style={{ width: "100%", gap: 8 }}>
-      {(items.length ? items : [undefined]).map(item => <Pressable key={item?.id ?? "create"} disabled={busy} accessibilityRole="button"
-        accessibilityLabel={item ? starterTitle(item) : t("starterCreate")} accessibilityHint={item?.content}
-        onPress={() => item ? void send(item) : edit()}
+      {items.map(item => <Pressable key={item.id} disabled={busy} accessibilityRole="button"
+        accessibilityLabel={starterTitle(item)} accessibilityHint={item.content}
+        onPress={() => void send(item)}
         style={({ hovered, pressed }: PressableStateCallbackType & { hovered?: boolean }) => ({
-          ...row, justifyContent: item ? "flex-start" : "center", borderWidth: 1, borderRadius: 6,
-          borderColor: item ? colors.border : colors.foregroundMuted, paddingVertical: 9, paddingHorizontal: 12,
+          ...row, borderWidth: 1, borderRadius: 6,
+          borderColor: colors.border, paddingVertical: 9, paddingHorizontal: 12,
           minHeight: Math.max(target, 42), backgroundColor: hovered || pressed ? colors.surface2 : "transparent", opacity: busy ? 0.6 : 1,
         })}>
-        {!item && <Icon name="Plus" size={15} color={colors.foreground} />}
         <Text style={{ fontSize, fontFamily: monoFontFamily, flexShrink: 1, color: colors.foreground }}>
-          {item ? starterTitle(item) : t("starterCreate")}
+          {starterTitle(item)}
         </Text>
       </Pressable>)}
       {!!error && <ModalText theme={theme} color={colors.statusDanger}>{t(attempt && !retry ? "starterStale" : error as "starterUnavailable")}</ModalText>}

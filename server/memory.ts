@@ -17,7 +17,7 @@ export interface MemoryCacheCategory {
 }
 
 export interface MemoryCache {
-  version: 1;
+  version: typeof CACHE_VERSION;
   builtAt: string;
   nextExpiresAt?: string;
   categories: Record<MemoryCategory, MemoryCacheCategory>;
@@ -32,7 +32,7 @@ export type UpsertResult =
 
 type StoreReader = { get(id: string): Promise<Assistant> };
 
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 const MAX_HISTORY = 10;
 
 function clip(value: string, max: number) {
@@ -153,12 +153,14 @@ function buildCache(entries: Memory[]): MemoryCache {
       .sort((a, b) => b[1] - a[1])
       .slice(0, 5)
       .map(([tag]) => tag);
-    const l0 = catEntries.length
-      ? `${catEntries.length} 条${topTags.length ? `（${topTags.slice(0, 3).join("、")}）` : ""}：${catEntries[0].l0}`
-      : "暂无记忆";
+    const count = catEntries.length;
+    const tags = topTags.slice(0, 3).join(", ");
+    const l0 = count
+      ? `${count} ${count === 1 ? "memory" : "memories"}${tags ? ` (${tags})` : ""}: ${catEntries[0].l0}`
+      : "No memories";
     categories[category] = {
       category,
-      count: catEntries.length,
+      count,
       l0: clip(l0, 120),
       topTags,
       l1Preview: catEntries.slice(0, 5).map((item) => item.l0),

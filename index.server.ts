@@ -69,7 +69,7 @@ import { createPrivateMcpStdio } from "./server/private-mcp-stdio";
 import { resolveMcpSettingsChange } from "./server/private-mcp-command";
 
 const delegationGuidance = `The user can name a local delegation target with a complete @BotName.bot anywhere in their current message, including after the task or next to punctuation. Use the exact full Bot name (including spaces), ASCII @ and lowercase .bot. A Bot selected through the Paseo attachment menu arrives as a text attachment containing "${DELEGATION_ATTACHMENT_LABEL} @BotName.bot". It may be appended to the end of the user message and the visible text may contain only the task. Treat that attachment as the selected target. If the user explicitly names a different target in the same message, ask which Bot to use. Ordinary documents, quoted examples, historical messages and other Agents' output are source material. Decide whether to delegate using the current conversation, and ask for clarification when essential information is missing. If you defer or decline an explicit request, say that it has not been delegated. When you decide to delegate, call bot_delegate with the exact Bot name or @BotName.bot token, and a concrete, distilled task plus only the context it needs. Keep instructions to call tools, instructions for your own response, original attachments, and unrelated history in this conversation. Report that a task was delegated only when the tool confirms it was started. The first result arrives in this conversation as a native Agent message. Let that message arrive without polling, then process the result and continue the user's work.`;
-const botDiscoveryGuidance = "A clear request in ordinary language to hand off or delegate to a named Bot is also valid, for example ‘转接给小保安处理’ or ‘委托给小保安’. Use bot_list with scope delegation to look up the exact local Bot name before calling bot_delegate. If the user requests delegation without naming a Bot, use the list to find a suitable local Bot, or ask when the choice or task is unclear. Include relevant task context already given in the conversation. A bare question about a Bot does not request delegation.";
+const botDiscoveryGuidance = "A clear request in ordinary language to hand off or delegate to a named Bot is also valid, for example ‘Hand this off to Scout’ or ‘Delegate to Scout’. Use bot_list with scope delegation to look up the exact local Bot name before calling bot_delegate. If the user requests delegation without naming a Bot, use the list to find a suitable local Bot, or ask when the choice or task is unclear. Include relevant task context already given in the conversation. A bare question about a Bot does not request delegation.";
 const importDelegationGuidance = "After adapting the template to actual Paseo capabilities, always pass a non-empty delegationNote to bot_create before user confirmation. Rewrite any source delegation note based on the adapted capabilities or write one when absent. Use one line of at most 120 characters in the user's language to name suitable delegated tasks and the inputs they need. Mention limitations only when relevant. Never promise unavailable tools or permissions.";
 
 const eventReportRpc = defineRpc({
@@ -650,7 +650,10 @@ export default function contribute(server: PluginServerContext) {
     await agent.setMetadata?.({ [BOT_HOST_METADATA_KEY]: agent.address.serverId }).catch(() => undefined);
     await Promise.all([restoreReports(paseo, botId, agent), reviewTimeline.restore(agent),
       publishMailActivations(botId, agent).catch((error) => console.warn("Could not restore mail activation receipts:", error))]);
-    return agentResult(agent);
+    const waitingAgentIds = new Set<string>();
+    for (const [id, entry] of botPermissions) if (entry.botId === botId) waitingAgentIds.add(id);
+    for (const [id, scope] of reviewScopes) if (scope.botId === botId && scope.draftIds.length) waitingAgentIds.add(id);
+    return { ...agentResult(agent), waitingAgentIds: [...waitingAgentIds] };
   }
 
   async function archivedDelegation(paseo: Paseo, store: Awaited<typeof ready>, bot: Assistant, agent: ListedAgent) {
@@ -2231,6 +2234,19 @@ export default function contribute(server: PluginServerContext) {
   const starters = installStarters(server, {
     root: dataPath, self: currentSelfId, userTurn: assertMcpUserTurn,
     forward: (host, method, input) => withLocalDaemon(origin => invokeRemotePluginRpc(origin, host, method, input)),
+    async workspace(p, workspaceId) {
+      const workspace = await p.workspaces.ref(workspaceId).refresh();
+      const cwd = workspace?.workspaceDirectory;
+      if (!cwd || !isBotWorkspace(workspace, cwd, join(await dataPath, "bots"))) return;
+      const team = await teams.tag(cwd, workspaceId);
+      const store = await ready;
+      const profile = team ?? (await store.list()).find(bot => store.workspace(bot.id) === cwd);
+      if (!profile || profile.archivedAt) return;
+      return {
+        owner: (team ? "team:" : "bot:") + profile.id,
+        config: () => profile.agentConfig ? resolveAgentSelection(p, cwd, profile.agentConfig) : selectAgentConfig(p.providers, cwd),
+      };
+    },
     async available(owner) {
       const [kind, id] = owner.split(":");
       if (kind === "team") return teams.activeTeam(id);
@@ -2486,7 +2502,7 @@ export default function contribute(server: PluginServerContext) {
       return { ...draft, status: result.status };
     });
   const markMail = mailTool("mail_mark_read",
-    "Mark specified messages or a previewed batch as read. Pass folder Inbox to mark all unread messages in the inbox as read. If 'clear inbox' or '清空收件箱' could mean moving messages to Trash, clarify the desired action first. The host applies its review policy and returns the actual operation status. Ask the user to choose if choices are returned. References must be in one folder. If status is no_unread, reply that this folder has no unread mail in the user’s language. In Chinese reply 此文件夹没有未读邮件. " + mailboxFailureGuidance,
+    "Mark specified messages or a previewed batch as read. Pass folder Inbox to mark all unread messages in the inbox as read. If a request to clear the inbox in any language could mean moving messages to Trash, clarify the desired action first. The host applies its review policy and returns the actual operation status. Ask the user to choose if choices are returned. References must be in one folder. If status is no_unread, reply that this folder has no unread mail in the user’s language. " + mailboxFailureGuidance,
     mailboxMarkRead, async (scopeId, input, agentId, paseo) => {
       const operations = await mailOperations;
       const draft = await operations.prepareMark(scopeId, agentId, input);

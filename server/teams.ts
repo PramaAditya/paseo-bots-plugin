@@ -611,13 +611,9 @@ export function installTeams(server: PluginServerContext, deps: Dependencies) {
     }
     const summary = wake.keys.every((key) => key.endsWith(":summary"));
     const count = d.tasks.filter((t) => wake.keys.includes(t.batch + ":summary")).length;
-    const text = /[一-鿿]/.test(t.instructions + t.name)
-      ? summary
-        ? count + " 项工作已交付，请汇总本轮结论。"
-        : "团队任务需要裁决，请查看最新公开记录。"
-      : summary
-        ? count + " tasks delivered. Summarize this batch."
-        : "Team decision needed. Review the latest public history.";
+    const text = summary
+      ? count + " tasks delivered. Summarize this batch in the conversation’s language."
+      : "Team decision needed. Review the latest public history and respond in the conversation’s language.";
     const claimed = await update((live) => {
       const row = byId(live.wakes, wake.id);
       if (row.state !== "pending" || live.paused || live.closed || live.turns[main] || row.keys.join() !== wake.keys.join())

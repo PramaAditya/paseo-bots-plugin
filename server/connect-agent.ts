@@ -85,7 +85,7 @@ export function registerConnectAgent(server: PluginServerContext, root: Promise<
           });
         }
         case "continue": {
-          const { card, revision, locale } = input;
+          const { card, revision } = input;
           return await queue(card.id)(async () => {
             const path = await cardPath(card.id);
             const saved = savedCard.nullable().parse(await readJson(path, null));
@@ -95,12 +95,10 @@ export function registerConnectAgent(server: PluginServerContext, root: Promise<
             if (saved.resumed) return { resumed: true };
             return connect.useRevision(currentConnectApp(card.app), revision, async () => {
               const prefix = card.app === "obsidian"
-                ? locale === "zh" ? "请在此聊天中用已连接的 Obsidian 继续原请求。写入前生成确认卡。" : "Continue the original request using Obsidian. Stage any write for confirmation."
-                : locale === "zh"
-                  ? "请在此聊天中继续这条只读查询。使用已授权的应用，回答时保留来源链接。"
-                  : "Continue this read-only request in this chat. Use the authorized app and include source links.";
+                ? "Continue the original request using Obsidian. Stage any write for confirmation."
+                : "Continue this read-only request in this chat. Use the authorized app and include source links.";
               const chat = paseo.agents.ref(card.agentId);
-              const message = prefix + "\n\n" + saved.task;
+              const message = prefix + " Reply in the language of the original request.\n\n" + saved.task;
               try {
                 await chat.send(message, { messageId: card.id, activeTurnBehavior: "queue" });
               } catch (error) {

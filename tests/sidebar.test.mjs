@@ -10,6 +10,8 @@ import ts from "typescript";
 
 const { QueryClient, QueryClientProvider } = query;
 const require = createRequire(import.meta.url);
+const { createCollectionQuery } = await import(resolve(dirname(require.resolve("@getpaseo/plugin/client")), "query.js"));
+let sidebarAgents = [];
 let agentStatus = null;
 let agentAttentionReason = null;
 let focusedComposers = [];
@@ -54,6 +56,7 @@ const stubs = {
       }
       return { bots: [fixture] };
     },
+    useAgents: query => createCollectionQuery()(sidebarAgents, query),
     useAgent: (ref, select) => (typeof ref === "string" ? ref : ref.id) === opened.id && agentStatus ? select({
       status: agentStatus, attentionReason: agentAttentionReason, requiresAttention: agentAttentionReason !== null,
     }) : null,
@@ -422,6 +425,46 @@ test("a Bot row requests native chat navigation by agent reference", async () =>
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(requests.slice(previousRequests), [{ op: "open", id: fixture.id, hostId: "host" }, { op: "list", knownHostIds: ["host"] }]);
   assert.deepEqual(events, [{ screenId: "open-chat", params: { agentId: "agent", serverId: "host" } }]);
+});
+
+test("opening a Bot prioritizes choices, unread results, running tabs and then tab order", async () => {
+  const agent = (id, patch = {}) => ({
+    id, hostId: "host", workspaceId: "w", status: "idle", createdAt: id, background: false,
+    metadata: { "personal-assistants.bot-id": fixture.id }, labels: {}, attentionReason: null, requiresAttention: false,
+    ref: { ...opened, id, key: JSON.stringify(["host", id]) }, ...patch,
+  });
+  const tabs = ["second", opened.id, "third"].map(agentId => ({ panelId: "paseo/agent", params: { agentId } }));
+  const composerClient = { workspaceLayout: () => ({ get: () => ({ tabs }) }) };
+  const running = { status: "running" };
+  const permission = { requiresAttention: true, attentionReason: "permission" };
+  const unread = { requiresAttention: true, attentionReason: "finished" };
+  async function check(second, third, expected, extra = {}, hidden = [agent("hidden", permission)]) {
+    sidebarAgents = [agent(opened.id), agent("second", second), agent("third", third),
+      ...hidden, agent("worker", { ...permission, background: true })];
+    const events = [];
+    renderSidebar({ composerClient, openScreen: event => events.push(event.params.agentId), ...extra });
+    pressHandlers.get("Ally")();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(events, [expected]);
+  }
+  try {
+    await check({}, running, "third");
+    await check(unread, running, "second");
+    await check(unread, permission, "third");
+    openBotRequest = () => ({ agent: opened, waitingAgentIds: ["third"] });
+    await check(unread, running, "third");
+    openBotRequest = undefined;
+    await check(unread, running, "third", { reviewScopes: new Map([["third", { draftIds: ["pending"] }]]) });
+    await check(running, running, "second");
+    await check({}, {}, "second");
+    await check(running, { ...permission, workspaceId: "other" }, "second");
+    await check({}, { ...permission, background: true }, "second");
+    tabs.splice(0, tabs.length, { panelId: "paseo/new_tab", params: {} }, { panelId: "paseo/files", params: {} });
+    await check({}, running, "third", {}, []);
+  } finally {
+    sidebarAgents = [];
+    openBotRequest = undefined;
+  }
 });
 
 test("sidebar focus follows a workspace route commit after the destination chat is already focused", () => {

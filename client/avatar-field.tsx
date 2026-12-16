@@ -5,6 +5,7 @@ import { avatarDimensions, avatarLimit, parseAvatar, type AvatarChange } from ".
 import type { Bot, Profile } from "../shared/bots";
 import { useAvatarPack, type AssistantData } from "./data";
 import { Button, ModalText, Portrait, Status, row, wrapRow, useUiMetrics, type Theme } from "./ui";
+import { avatarPrompt } from "./strings";
 import { makePack } from "./web-portrait";
 
 type Candidate = {
@@ -80,7 +81,7 @@ export function AvatarField({ theme, data: { t }, profile, draft, children, pend
   }
   async function copy() {
     const { format, version, rig } = example();
-    const text = t("avatarPrompt") + "\n" + JSON.stringify({ format, version, rig, layers: { face: "...", eyes: "...", flat: "..." } });
+    const text = avatarPrompt + "\n" + JSON.stringify({ format, version, rig, layers: { face: "...", eyes: "...", flat: "..." } });
     setPrompt(text);
     try { await copyText(text); setCopied(true); } catch { setCopied(false); }
   }

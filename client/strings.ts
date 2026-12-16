@@ -6,6 +6,14 @@ export const botMarkets = [
   { url: "https://octop.cloud/experts", label: "octopMarket", name: "octopMarketName" },
 ] as const;
 
+export const avatarPrompt = [
+  "Use code to create a downloadable Bot Avatar v1 avatar.json under 2 MiB. Follow my requested shape and colors, or use the default below.",
+  "For direct JSON import, draw aligned transparent 96×96 PNG layers at their final size with antialiased edges. Keep the silhouette simple, the eyes high contrast and at least 3 px wide at 30 px display size. Avoid blur, gradients, shadows and fine outlines.",
+  "Default: center a 73×73 mint (#83CBAC) rounded square with a 23 px corner radius and rotate it 6 degrees clockwise. Draw two upright dark (#15231D) rounded eyes, each 12×20 px, with an 8 px gap. Center the pair at (52, 48). No mouth or hair.",
+  "Embed the body alone in layers.face, the eyes alone in layers.eyes and the composite in layers.flat as PNG data URLs. Do not crop layers. Adjust the template's normalized head and eye centers to match the artwork. Preserve head turning and gaze tracking.",
+  "Check the rendered eyes and silhouette at 30 px and 72 px with @bot-avatar/core if available. Report any checks you could not run. Return the JSON file.",
+].join("\n");
+
 const translations = {
   minutesLanguageSaved: ["Saved", null, "已保存"],
   minutesDefaults: ["Minutes · Default languages", null, "Minutes · 默认语言"],
@@ -1131,11 +1139,6 @@ const translations = {
   avatarConvert: ["Package face.png and eyes.png", "face.png 및 eyes.png 변환", "将 face.png 和 eyes.png 转为头像包"],
   avatarConvertHelp: ["For the example layout, select both 256×256 transparent PNGs together.", "예제와 같은 256×256 PNG 두 개를 함께 선택하세요.", "使用示例构图时，同时选择两张 256×256 的透明 PNG，即可在本地合成并下载 JSON。"],
   avatarExample: ["Download example JSON", "예제 JSON 다운로드", "下载示例 JSON"],
-  avatarPrompt: [
-    "Create a downloadable Bot Avatar v1 avatar.json using code. Draw a mint #83CBAC rounded square and two upright #15231D rounded eyes on aligned transparent 256×256 PNGs. No hair, mouth, gradients or shadows. Keep it clear at 30 px. Embed the body, eyes and composite as PNG data URLs in layers.face, eyes and flat. Use the following rig template and adjust the head and eye centers. Verify with @bot-avatar/core. Return the JSON file under 2 MiB.",
-    "코드로 256×256 투명 PNG에 #83CBAC 둥근 사각형과 #15231D 두 눈을 별도로 그리세요. 몸, 눈, 합성 이미지를 layers.face, eyes, flat에 PNG data URL로 넣고 아래 rig의 좌표를 맞추세요. @bot-avatar/core로 검증한 2 MiB 이하 Bot Avatar v1 avatar.json 파일을 제공하세요.",
-    "请用代码制作可下载的 avatar.json。示例为薄荷圆角方形，主体 #83CBAC，双眼 #15231D。可按我的描述调整形状和配色。画布 256×256，透明背景，主体居中约 195×195，圆角 60，顺时针旋转 6°。两只竖直圆角眼睛各约 33×54，间隔 23，顶边 y=100，整组中心 x=138。不要嘴、头发、渐变、描边或阴影。缩到 30 px 仍要清晰。在同尺寸画布分别绘制完整主体和双眼，不要裁边。将主体、双眼和合成预览以 PNG data URL 内嵌至 layers.face、eyes、flat。参照下方 Bot Avatar v1 模板调整头部和双眼中心，保留转头和眼睛跟随。用 @bot-avatar/core 验证后交付不超过 2 MiB 的 JSON 文件。"
-  ],
   avatar: ["Avatar", "아바타", "头像"],
   colors: ["Color", "색상", "颜色"],
   customColor: ["Custom color", "사용자 지정 색상", "自定义颜色"],

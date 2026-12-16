@@ -102,6 +102,7 @@ test("supports L0/L1/L2 progressive tools, Chinese/English hybrid search, and TT
   assert.equal(full.entry.history.length, 1);
 
   const prompt = await memory.buildPromptContext("primary");
+  assert.ok(prompt.includes("1 memory (周报, 排版): " + pref.entry.l0));
   assert.ok(prompt.includes(pref.entry.l0), "pinned preference is always present");
   assert.ok(prompt.includes(rule.entry.l0), "high-importance rule is always present");
   assert.ok(!prompt.includes("11月临时出差安排"), "expired event is omitted");

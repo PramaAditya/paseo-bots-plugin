@@ -1,7 +1,7 @@
 import { TeamAvatar, TeamEditor, TeamMenu, TeamStop, teamTiles, useTeams } from "./teams";
 import { TEAM, type Team } from "../shared/teams";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
-import { useAgent, useComposers, useHosts, type AgentRef, type PluginComposer, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
+import { useAgent, useAgents, useComposers, useHosts, type AgentRef, type PluginComposer, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView } from "@getpaseo/plugin/client/ui";
 import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Platform, Pressable, Text, View, useWindowDimensions, type GestureResponderEvent, type ViewStyle } from "react-native";
 import { BOT_HOST_METADATA_KEY, BOT_METADATA_KEY, type Bot, type ReviewScope } from "../shared/bots";
@@ -378,6 +378,33 @@ export function AssistantSidebar({ theme, composerClient, host, layout, openScre
       if (owner) pendingReviewBots.add(owner.id);
     }
   }
+  const chats = useAgents({
+    where: a => !a.background && a.status !== "closed" && !a.parentAgentId && !a.labels["paseo.parent-agent-id"] &&
+      typeof a.metadata[BOT_METADATA_KEY] === "string" && !a.metadata[TEAM],
+    orderBy: "createdAt",
+    groupBy: a => {
+      const state = a.attentionReason === "permission" ? "choice" : a.requiresAttention ? "unread"
+        : a.status === "running" || a.status === "initializing" || a.backgroundWork?.count ? "running" : "idle";
+      return [a.workspaceId, "state:" + state];
+    },
+  });
+
+  function preferredChat(bot: Bot, main: AgentRef, waiting: string[] = []) {
+    const workspace = chats.find(group => !group.key.startsWith("state:") &&
+      group.items.some(ref => ref.hostId === main.hostId && ref.id === main.id));
+    if (!workspace) return main;
+    const local = main.hostId === host.id;
+    const tabs = local ? composerClient?.workspaceLayout?.(workspace.key).get().tabs.filter(tab => tab.panelId === "paseo/agent") : undefined;
+    const agents = workspace.items.filter(ref => ref.hostId === main.hostId);
+    const ordered = tabs?.length ? tabs.map(tab => agents.find(ref => ref.id === tab.params.agentId)).filter(ref => !!ref) : agents;
+    const inState = (ref: AgentRef, state: string) => chats.find(group => group.key === "state:" + state)?.items.includes(ref);
+    const unread = (ref: AgentRef) => bot.unread && (bot.unread.agentId ?? main.id) === ref.id;
+    return ordered.find(ref => waiting.includes(ref.id) || inState(ref, "choice") || (local && reviewScopes?.get(ref.id)?.draftIds.length) ||
+      (unread(ref) && bot.unread?.permission)) ??
+      ordered.find(ref => inState(ref, "unread") || unread(ref)) ??
+      ordered.find(ref => inState(ref, "running")) ?? ordered[0] ?? main;
+  }
+
   function openAgent(ref: AgentRef) {
     openScreen({ screenId: "open-chat", params: { agentId: ref.id, serverId: ref.hostId } });
   }
@@ -391,9 +418,9 @@ export function AssistantSidebar({ theme, composerClient, host, layout, openScre
     if (teamFor(bot)) return openTeam(bot.id);
     const request = ++latestOpen.current;
     data.setError("");
-    void data.call({ op: "open", id: bot.id, hostId: bot.hostId }).then(({ agent }) => {
+    void data.call({ op: "open", id: bot.id, hostId: bot.hostId }).then(({ agent, waitingAgentIds }) => {
       if (!agent || request !== latestOpen.current) return;
-      openAgent(agent);
+      openAgent(preferredChat(bot, agent, waitingAgentIds));
       if (agent.id !== bot.agentId) void botList.refetch();
     }).catch((error) => {
       if (request === latestOpen.current) data.setError(data.label(error));

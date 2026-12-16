@@ -1,5 +1,6 @@
 import { MeetingCard, MeetingRecapCard } from "./client/meetings";
 import { meetingCard, meetingCardKind, meetingRecap, meetingRecapKind } from "./shared/meetings";
+import { DraftStarters } from "./client/draft-starters";
 import { StarterChat } from "./client/starter-chat";
 import { STARTER_ROW, starterRow } from "./shared/starters";
 import { TeamRow } from "./client/teams";
@@ -50,7 +51,8 @@ export default function contribute(client: PluginClientContext) {
     const compact = props.layout.compact || props.layout.platform !== "web";
     const reviewScopes = reviews.useScopes() ?? undefined;
     return <QueryClientProvider client={cache}>
-      <UiMetrics compact={compact}>{compact && <CompactDelegationComposer />}<AssistantSidebar key={props.host.id} {...props}
+      <UiMetrics compact={compact}>{props.layout.platform === "web" &&
+        <DraftStarters theme={props.theme} host={props.host} navigate={navigate(props.host.id)} />}{compact && <CompactDelegationComposer />}<AssistantSidebar key={props.host.id} {...props}
         composerClient={client} reviewScopes={reviewScopes} shortcutsEnabled={Boolean(removeShortcuts)}
         onOpenPluginSettings={openPluginSettings} /></UiMetrics>
     </QueryClientProvider>;
@@ -95,14 +97,14 @@ export default function contribute(client: PluginClientContext) {
   const removeStarters = client.addTimelineRenderer({
     kind: STARTER_ROW, version: 1, schema: starterRow,
     Component: props => <QueryClientProvider client={cache}><UiMetrics compact={props.layout.compact || props.layout.platform !== "web"}>
-      <StarterChat {...props} navigate={navigate(props.host.id)} />
+      <StarterChat {...props} data={props.item.data} navigate={navigate(props.host.id)} />
     </UiMetrics></QueryClientProvider>,
   });
   const removeTeamRow = client.addTimelineRenderer({
     kind: TEAM_ROW, version: 1, schema: teamRow,
     Component: props => <QueryClientProvider client={cache}><UiMetrics compact={props.layout.compact || props.layout.platform !== "web"}>
       <TeamRow {...props} navigate={navigate(props.host.id)} intro={team =>
-        <StarterChat {...props} item={{ ...props.item, data: { owner: "team:" + team.id } }} navigate={navigate(props.host.id)} />} />
+        <StarterChat {...props} data={{ owner: "team:" + team.id }} navigate={navigate(props.host.id)} />} />
     </UiMetrics></QueryClientProvider>,
   });
   const removeResult = client.addTimelineRenderer({

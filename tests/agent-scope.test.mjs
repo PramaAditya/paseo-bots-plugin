@@ -100,7 +100,7 @@ test("only the Bot's bound or pending Agent receives its prompt and tools", asyn
     },
     agents: {
       ref: (id) => ({
-        id,
+        id, address: { serverId: "self", agentId: id },
         send: async (text, options) => { sentConnectQueries.push({ id, text, options }); },
         setMetadata: async (patch) => { metadataUpdates.push({ id, patch }); },
         refresh: async () => ({ agent: { id, cwd, workspaceId: workspace.id, background: false, parentAgentId: null, metadata, activeTurn: { turnId: "mcp-user-turn" } } }),
@@ -139,6 +139,26 @@ test("only the Bot's bound or pending Agent receives its prompt and tools", asyn
     await unlink(join(home, "plugin-data", "personal-assistants", "assistants.json"));
   });
   await rpc({ op: "list" }, { paseo });
+  await t.test("draft starters resolve only a matching private Bot workspace", async () => {
+    const starters = handlers.get("starters");
+    const snapshot = { id: workspace.id, background: true, workspaceDirectory: cwd, projectRootPath: root };
+    const messages = [];
+    const tab = { ...paseo.agents.ref("fresh"), send: async text => messages.push(text) };
+    const context = { paseo: { ...paseo, workspaces: { ref: () => ({
+      refresh: async () => snapshot, agents: { create: async () => tab },
+    }) } } };
+    const input = { op: "workspace", workspaceId: workspace.id };
+    assert.equal((await starters(input, context)).owner, "bot:primary");
+    const owner = "bot:primary";
+    const { config } = await starters({ op: "save", owner, revision: 0, items: [{ name: "Daily", content: "Review the calendar." }] }, context);
+    const start = { ...input, op: "start", owner, id: config.items[0].id, revision: 1, requestId: randomUUID() };
+    assert.equal((await starters({ ...start, owner: "team:primary" }, context)).error, "starterUnavailable");
+    assert.equal((await starters({ ...start, revision: 0 }, context)).error, "starterStale");
+    assert.deepEqual(await starters(start, context), { agentId: "fresh" });
+    assert.deepEqual(messages, ["Review the calendar."]);
+    snapshot.background = false;
+    assert.equal((await starters(input, context)).owner, undefined);
+  });
   assert.equal(typeof createBefore, "function", "agent.create.before hook must be registered");
   const createdNewTab = await createBefore({
     request: { config: { provider: "codex", cwd }, metadata: {}, workspaceId: "wks-1" },
@@ -200,13 +220,14 @@ test("only the Bot's bound or pending Agent receives its prompt and tools", asyn
       orgId: "org_demo", projectId: "proj_demo", userId: "demo-user", dashboardSpace: "demo-workspace",
       mcpUrl: "https://app.composio.dev/tool_router/v3/trs_demo/mcp",
     } }), { mode: 0o600 });
-    const input = { action: "continue", card: { ...card, agentId: agent.id }, revision, locale: "en" };
+    const input = { action: "continue", card: { ...card, agentId: agent.id }, revision, locale: "zh" };
     assert.equal((await connectRpc({ ...input, revision: randomUUID() }, { paseo })).error, "CONNECT_UNAVAILABLE");
     assert.equal((await connectRpc({ ...input, card: { ...input.card, agentId: "copied-card" } }, { paseo })).error, "CONNECT_UNAVAILABLE");
     assert.equal((await connectRpc(input, { paseo })).resumed, true);
     assert.equal((await connectRpc(input, { paseo })).resumed, true);
     assert.equal(sentConnectQueries.length, 1);
     assert.equal(sentConnectQueries[0].id, agent.id);
+    assert.match(sentConnectQueries[0].text, /^Continue this read-only request/);
     assert.match(sentConnectQueries[0].text, /Summarize the sample project plan in Notion\.$/);
     assert.equal(sentConnectQueries[0].options.messageId, card.id);
     await connectRpc({ action: "disconnect", app: "composio" }, { paseo });
@@ -242,7 +263,7 @@ test("only the Bot's bound or pending Agent receives its prompt and tools", asyn
     const connected = await rpc(connect);
     assert.equal(connected.state.kind, "connected");
     assert.doesNotMatch(JSON.stringify(connected), /fixture-obsidian-key/);
-    const resumed = await rpc({ action: "continue", card: connect.card, revision: connected.state.revision, locale: "en" });
+    const resumed = await rpc({ action: "continue", card: connect.card, revision: connected.state.revision, locale: "zh" });
     assert.equal(resumed.resumed, true);
     assert.match(sentConnectQueries.at(-1).text, /Stage any write for confirmation/);
     assert.match(sentConnectQueries.at(-1).text, /Create the sample note/);
@@ -1053,6 +1074,7 @@ test("only the Bot's bound or pending Agent receives its prompt and tools", asyn
     assert.equal((await rpc({ op: "list" }, { paseo })).bots[0].running, true);
     await permissionBefore({ agent: tabAgent, request: { id: "perm-1" } }, { paseo });
     assert.equal((await rpc({ op: "list" }, { paseo })).bots[0].waiting, true);
+    assert.deepEqual((await rpc({ op: "open", id: "primary" }, { paseo })).waitingAgentIds, [tabAgent.id]);
     await permissionAfter({ agent: tabAgent, requestId: "perm-1", resolution: { behavior: "allow" } });
     assert.equal((await rpc({ op: "list" }, { paseo })).bots[0].waiting, false);
     await turnAfter({ agent: tabAgent, turnId: "tab-turn", outcome: { kind: "completed" } }, { paseo });

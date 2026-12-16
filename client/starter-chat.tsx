@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type PluginTimelineItemProps, useHosts, useRpc, useTranslation } from "@getpaseo/plugin/client";
+import { type PluginHostProps, useHosts, useRpc, useTranslation } from "@getpaseo/plugin/client";
 import { Modal } from "@getpaseo/plugin/client/ui";
 import { reviewEditProblem, type StarterEdit, staleDraft, starterRpc, starterTitle } from "../shared/starters";
 import { useAssistantData, useAssistantList } from "./data";
@@ -12,8 +12,9 @@ import { StarterFields, StarterValue, type StarterTab } from "./starter-settings
 import { TeamAvatar, TeamEditor, useTeams } from "./teams";
 import { ActionBar, Button, FormCard, FieldGroup, ModalText, ModalDismiss, Portrait, row, useUiMetrics, type Theme } from "./ui";
 
-export function StarterChat({ theme, host, item: { data }, agentId, navigate }:
-  PluginTimelineItemProps<{ owner: string; draftId?: string }> & { navigate(id: string): void }) {
+export function StarterChat({ theme, host, data, agentId, workspaceId, navigate }:
+  Pick<PluginHostProps, "theme" | "host"> & { data: { owner: string; draftId?: string }; navigate(id: string): void } &
+  ({ agentId: string; workspaceId?: never } | { workspaceId: string; agentId?: never })) {
   const { owner, draftId } = data;
   const [kind, id] = owner.split(":");
   const assistant = useAssistantData();
@@ -39,8 +40,8 @@ export function StarterChat({ theme, host, item: { data }, agentId, navigate }:
     else close();
   };
   return <>
-    {draftId ? <StarterReview {...{ theme, agentId, owner, draftId, name, navigate, open }} hostId={host.id} avatar={avatar(24)} />
-      : <StarterOpening {...{ theme, agentId, owner, name, open }} hostId={host.id} avatar={avatar(72)} />}
+    {draftId && agentId ? <StarterReview {...{ theme, agentId, owner, draftId, name, navigate, open }} hostId={host.id} avatar={avatar(24)} />
+      : <StarterOpening {...{ theme, agentId, workspaceId, navigate, owner, name, open }} hostId={host.id} avatar={avatar(72)} />}
     {team && starterTab && <TeamEditor {...{ theme, team, bots, starterTab, close }} hostId={host.id}
       open={id => void run({ op: "open", id }).then(result => { if (result?.main) navigate(result.main); })} addBot={() => add(true)} />}
     {(adding || (!team && starterTab)) && <Modal open title={adding ? assistant.t("add") : name}

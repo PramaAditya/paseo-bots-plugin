@@ -17,10 +17,10 @@ type Props = {
   onPreview?(success: boolean): void;
 };
 
-export function makePack(portrait: Bot["portrait"], color: string, eyeColor: string, size: number): AvatarPack {
+export function makePack(portrait: Bot["portrait"], color: string, eyeColor: string, size: number, textureSize = 256): AvatarPack {
   const { body, left, right, top, height } = portraitLayout(portrait, size);
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 256;
+  canvas.width = canvas.height = textureSize;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unavailable");
   ctx.scale(canvas.width / size, canvas.height / size);
@@ -118,14 +118,16 @@ export function WebPortrait({ bot: { portrait, color }, eyeColor, size, activity
   useEffect(() => {
     const container = slot.current;
     if (!container) return;
-    const id = revision ? "paseo-bots-custom-" + revision : "paseo-bots-" + portrait + "-" + color.slice(1) + "-" + size;
+    // Multiples of 48 keep the texture close to display resolution and avoid core's power-of-two mipmap blur.
+    const textureSize = 48 * Math.ceil(size * Math.min(window.devicePixelRatio || 1, 3) / 48);
+    const id = revision ? "paseo-bots-custom-" + revision : "paseo-bots-" + portrait + "-" + color.slice(1) + "-" + size + "-" + textureSize;
     let disposed = false;
     let avatar: BotAvatarElement | undefined;
     let timeout: number | undefined;
     void import("@bot-avatar/core").then(() => {
       if (disposed) return;
       if (!window.BotAvatar || !window.customElements?.get("bot-avatar")) return preview.current?.(false);
-      if (!window.BotAvatar.rigs[id]) window.BotAvatar.define(id, pack ?? makePack(portrait, color, eyeColor, size));
+      if (!window.BotAvatar.rigs[id]) window.BotAvatar.define(id, pack ?? makePack(portrait, color, eyeColor, size, textureSize));
       avatar = document.createElement("bot-avatar");
       avatar.setAttribute("rig", id);
       avatar.setAttribute("track", "page");

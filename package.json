@@ -1,7 +1,7 @@
 {
   "name": "personal-assistants",
   "private": true,
-  "version": "0.7.0-beta.5",
+  "version": "0.7.0-beta.6",
   "license": "MIT",
   "files": [
     "paseo-plugin.json",
@@ -29,6 +29,7 @@
     "@types/pngjs": "6.0.5",
     "@types/proxy-from-env": "^1.0.4",
     "@types/react": "~19.2.0",
+    "@types/react-dom": "19.1.0",
     "@types/yauzl": "3.4.0",
     "react": "19.1.0",
     "react-dom": "^19.1.0",

@@ -296,6 +296,7 @@ export const assistantRpc = defineRpc({
   ]),
   output: z.object({
     avatarJson: z.string().optional(), agentOptions: agentOptions.optional(), bots: z.array(bot).optional(), bot: bot.optional(), agent: agentRef.optional(), memories: z.array(memory).optional(),
+    waitingAgentIds: z.array(id).optional(),
     memoryEnabled: z.boolean().optional(),
     skills: z.array(skill).optional(), tasks: z.array(task).optional(), error: z.string().optional(),
     mcpServers: z.array(mcpSettingsEntry).optional(), mcpStatus: mcpStatus.optional(),

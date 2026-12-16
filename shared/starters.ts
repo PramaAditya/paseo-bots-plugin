@@ -43,10 +43,12 @@ const scope = z.object({ owner: z.string().regex(/^(team|bot):[^:]+$/), hostId: 
 const chat = scope.extend({ agentId: z.string().min(1) });
 const revision = z.number().int().nonnegative();
 const review = chat.extend({ draftId: z.string().uuid() });
-export type StarterResult = { config?: StarterConfig; draft?: StarterDraft; started?: boolean; agentId?: string; error?: string };
+export type StarterResult = { owner?: string; config?: StarterConfig; draft?: StarterDraft; started?: boolean; agentId?: string; error?: string };
 export const starterRpc = defineRpc({
   name: "starters",
   input: z.discriminatedUnion("op", [
+    z.object({ op: z.literal("workspace"), workspaceId: z.string().min(1), hostId: z.string().optional() }),
+    scope.extend({ op: z.literal("start"), workspaceId: z.string().min(1), requestId: z.string().min(1).max(80), revision, id: z.string().uuid() }),
     scope.extend({ op: z.literal("get") }),
     scope.extend({ op: z.literal("save"), revision, items: z.array(command) }),
     chat.extend({ op: z.literal("intro") }),
