@@ -267,6 +267,8 @@ The feature list was checked against Paseo Bots 0.4.0-beta.8. Verify compatibili
 
 ## Conversation starters
 
+For release verification, prepare a clean checkout with `npm ci --omit=dev --ignore-scripts --no-audit --no-fund` before installing the plugin locally. Confirm the client bundle resolves React DOM.
+
 On Paseo Desktop and Web, open a Bot or Team, then choose **New tab → Agent** twice. Switch between both drafts and run `/clear` in a live chat. Each visible draft should show the matching avatar, name and shortcuts or **Create a shortcut**. Check that ordinary workspaces have no Bot card. A draft shortcut starts a separate Agent with the Bot or Team configuration and leaves the draft and its text intact. Draft display requires the host's workspace deck, import pill and message input elements. Hosts without these elements show starters in empty Agent timelines only.
 
 On native phones, check that the avatar, title and actions sit in the upper half of an empty chat. Verify both the creation prompt and a full list of shortcuts. In light and dark themes, check that the create button is centered, fits its label and has a solid outline with a visible plus icon. Saved shortcuts span the list width. The editor uses the same neutral border as the list rows.
