@@ -1,4 +1,4 @@
-import { proxyHttpDispatcher } from "./http-proxy.ts";
+import { proxyHttpDispatcher, undiciFetchCompat } from "./http-proxy.ts";
 
 type Request = { background: boolean; start(): void };
 const waiting: Request[] = [];
@@ -22,7 +22,9 @@ export function mailFetch(url: string | URL, init: RequestInit, lowPriority = fa
       active++;
       if (lowPriority) { background++; foregroundStreak = 0; }
       else foregroundStreak++;
-      void (async () => fetch(url, { ...init, dispatcher: proxyHttpDispatcher(url) } as RequestInit))()
+      const dispatcher = proxyHttpDispatcher(url);
+      const fetcher = dispatcher ? undiciFetchCompat : fetch;
+      void (async () => fetcher(url, { ...init, ...(dispatcher && { dispatcher }) } as RequestInit))()
         .then(resolve, reject).finally(() => {
           active--;
           if (lowPriority) background--;

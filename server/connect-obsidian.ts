@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { obsidianNotePath, obsidianNoteVersion, type ObsidianConnectionIssue, type ObsidianWrite } from "../shared/obsidian.ts";
 import { ConnectError, type ConnectCredential, type ConnectProvider } from "./connect-provider.ts";
-import { proxyUrlForHttp } from "./http-proxy.ts";
+import { proxyUrlForHttp, undiciFetchCompat } from "./http-proxy.ts";
 
 const endpoint = "http://127.0.0.1:27123";
 const directConnection = { dispatcher: new Agent() };
@@ -33,7 +33,7 @@ async function request(key: string, path: string, signal: AbortSignal, init: Req
   if (proxyUrlForHttp(endpoint)) throw new ObsidianConnectionError("proxy", "OBSIDIAN_PROXY");
   const headers = new Headers(init.headers);
   headers.set("Authorization", "Bearer " + key);
-  return fetch(endpoint + path, { ...init, ...directConnection, headers, redirect: "error",
+  return undiciFetchCompat(endpoint + path, { ...init, ...directConnection, headers, redirect: "error",
     signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]) });
 }
 

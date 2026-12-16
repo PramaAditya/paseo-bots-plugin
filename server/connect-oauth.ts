@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createServer, type ServerResponse } from "node:http";
 import { once } from "node:events";
 import { z } from "zod";
-import { proxyHttpDispatcher, proxyUrlForHttp } from "./http-proxy.ts";
+import { proxyHttpDispatcher, proxyUrlForHttp, undiciFetchCompat } from "./http-proxy.ts";
 import { ConnectError, type AuthorizationContext, type ConnectCredential } from "./connect-provider.ts";
 import type { ConnectDefinition, ConnectLocale } from "../shared/connect.ts";
 import { connectIcons } from "../shared/connect-icons.ts";
@@ -17,7 +17,7 @@ export async function connectFetch(url: string | URL, init: RequestInit = {}) {
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   try {
     const transport = { dispatcher: proxyHttpDispatcher(url) };
-    return await fetch(url, { ...init, ...transport, signal, redirect: "error" });
+    return await undiciFetchCompat(url, { ...init, ...transport, signal, redirect: "error" });
   } catch {
     if (init.signal?.aborted) throw init.signal.reason;
     // Fetch rejects before receiving a provider response when CONNECT or the

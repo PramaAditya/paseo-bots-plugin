@@ -1,7 +1,11 @@
 import { connect as tlsConnect } from "node:tls";
 import { getProxyForUrl } from "proxy-from-env";
 import { SocksClient } from "socks";
-import { Agent, ProxyAgent, type Dispatcher } from "undici";
+import { Agent, ProxyAgent, fetch as undiciFetch, type Dispatcher } from "undici";
+
+// Node's global fetch uses its own bundled undici. Use the package fetch
+// whenever a dispatcher from this package's undici is attached.
+export const undiciFetchCompat = undiciFetch as unknown as typeof fetch;
 
 const agents = new Map<string, Dispatcher>();
 export const proxyEnvName = /^(?:https?|all|no)_proxy$/i;
